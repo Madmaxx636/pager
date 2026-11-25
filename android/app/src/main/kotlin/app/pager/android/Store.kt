@@ -718,6 +718,10 @@ class Store(private val context: Context) {
     }
 
     private var syncFailing = false
+    /** When the phone first lost the server in this stretch, and whether that has been filed as a problem yet (only an outage of 15 minutes or more is one). */
+    private val OFFLINE_PROBLEM_MS = 15 * 60_000L
+    private var offlineSince = 0L
+    private var offlineFiled = false
     /** Completes when the saved chats have been read (or there were none). */
     @Volatile private var cacheReady = CompletableDeferred<Unit>().also { it.complete(Unit) }
 
@@ -803,6 +807,7 @@ class Store(private val context: Context) {
                 _synced.value = true
                 backoff = 1000L
                 if (syncFailing) { AppLog.crumb("sync", "working again"); syncFailing = false }
+                offlineSince = 0L; offlineFiled = false
                 if (res === raw) _syncProblem.value = null
             } catch (e: ApiException) {
                 // The server no longer knows this sign-in. The phone signs out, but keeps its encryption keys: they are the only copy of the keys for messages that were never backed up.
@@ -812,8 +817,16 @@ class Store(private val context: Context) {
                 delay(backoff); backoff = (backoff * 2).coerceAtMost(30_000)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                if (!syncFailing) { syncFailing = true; AppLog.crumb("sync", "failed (${e::class.java.simpleName}), trying again") }
-                noteSyncProblem("updating", e)
+                if (NetErrors.isNoConnection(e)) {
+                    // Losing the server for a minute (the home router restarts every morning, Wi-Fi changes, the signal drops) is not a problem: the activity trail says so, and only
+                    // an outage that goes on for 15 minutes is filed as one.
+                    val now = System.currentTimeMillis()
+                    if (!syncFailing) { syncFailing = true; offlineSince = now; AppLog.crumb("sync", "no connection (${e::class.java.simpleName}), trying again") }
+                    else if (!offlineFiled && offlineSince > 0 && now - offlineSince >= OFFLINE_PROBLEM_MS) { offlineFiled = true; AppLog.incident("sync", "no connection for 15 minutes: ${e::class.java.simpleName}") }
+                } else {
+                    if (!syncFailing) { syncFailing = true; AppLog.crumb("sync", "failed (${e::class.java.simpleName}), trying again") }
+                    noteSyncProblem("updating", e)
+                }
                 delay(backoff); backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }

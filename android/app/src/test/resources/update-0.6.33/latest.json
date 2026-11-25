@@ -1,0 +1,49 @@
+{
+  "released": "2026-11-17T18:56:53.040Z",
+  "android": {
+    "version": "0.6.31",
+    "code": 631,
+    "signer": "09bf62a348afda14c46c26098e2cc1c3c13c6774ee688432565277a36704f6f8",
+    "file": "pager-android-0.6.31.apk",
+    "sha256": "43f0ee502de7e7652086ae6aa4f2703227a26018b13e02d306d89214ea839d73",
+    "notes": "A reaction to your message now counts as +1 unread on its page in the list and pins; Google Messages sign-in steps say to use a private window",
+    "commit": "ae7d3194bfd85d4a1af6fd0f1e67daa814753a82"
+  },
+  "android32": {
+    "version": "0.6.31",
+    "code": 631,
+    "signer": "09bf62a348afda14c46c26098e2cc1c3c13c6774ee688432565277a36704f6f8",
+    "file": "pager-android-0.6.31-32bit.apk",
+    "sha256": "723c2e14331c461f5ebf2ce6b7eaa63ab6d8a05649cc83ea408a94e113c664de",
+    "notes": "A reaction to your message now counts as +1 unread on its page in the list and pins; Google Messages sign-in steps say to use a private window",
+    "commit": "ae7d3194bfd85d4a1af6fd0f1e67daa814753a82"
+  },
+  "desktop": {
+    "version": "0.6.33",
+    "file": "pager-desktop_0.6.33_amd64.deb",
+    "sha256": "de89e825571d8f4bbadf9a2fcba63df46fa09ae2703593112b92e798a1f6d0dd",
+    "notes": "Desktop: the log records what becomes of each alert (shown, or why not), to trace missing Windows notifications",
+    "commit": "97e370dea9ddb231a554c206a1339e8303855288"
+  },
+  "windows": {
+    "version": "0.6.33",
+    "file": "pager-desktop-setup-0.6.33.exe",
+    "sha256": "9cf35f5c29329a9b5c01c05427021ff3bef1739c64a5457f532fa1ab384293e6",
+    "notes": "Desktop: the log records what becomes of each alert (shown, or why not), to trace missing Windows notifications",
+    "commit": "97e370dea9ddb231a554c206a1339e8303855288"
+  },
+  "windows32": {
+    "version": "0.6.33",
+    "file": "pager-desktop-setup-0.6.33-32bit.exe",
+    "sha256": "dd49d36a0b3a46c827c5295af63e19443ffbf1d7d16a7526662d5bf9ddfe57cf",
+    "notes": "Desktop: the log records what becomes of each alert (shown, or why not), to trace missing Windows notifications",
+    "commit": "97e370dea9ddb231a554c206a1339e8303855288"
+  },
+  "native": {
+    "version": "0.5.15",
+    "file": "pager-native-0.5.15-linux-x64.tar.gz",
+    "sha256": "248f376b06557891f6d51c06b66cab585cd9aee304c00896d35b0a20e4a87aba",
+    "notes": "Notifications: shared per contact, a glance on pinned pages, no more locked alerts, and a stuck sync connection is dropped after 100 seconds",
+    "commit": "acd88fb475ae7d950c7935304e201d43f5e45ab6"
+  }
+}

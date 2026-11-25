@@ -9,7 +9,7 @@
 # `pager update` keeps them. Pager's own builds (GroupMe, Microsoft Teams) are not touched; Synapse is only checked (it is pinned in docker-compose.yml).
 # Cron: server/scripts/update-bridges.sh --install-cron / --remove-cron.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 LOCK=data/versions.lock; AVAIL=data/versions.available; COMPOSE=data/bridges.compose.yml
 if [ "${1:-}" = "--install-cron" ]; then
   line="0 5 * * 0 $PWD/scripts/update-bridges.sh >> $PWD/data/update-bridges.log 2>&1"

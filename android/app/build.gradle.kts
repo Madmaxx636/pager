@@ -80,6 +80,9 @@ dependencies {
     // End-to-end encryption (Olm/Megolm), the same Rust library the web app uses.
     implementation("org.matrix.rustcomponents:crypto-android:26.05.12")
     implementation("net.java.dev.jna:jna:5.14.0@aar")
+    // Checks that the update information (latest.json) was signed with the project's release key (Ed25519). Only its RFC 8032 signature code is used.
+    // Stay on 1.82 for now: from 1.83 the jar carries Java 25 class files, which the Compose build tool (produceReleaseComposeMapping) cannot read yet ("Unsupported class file major version 69").
+    implementation("org.bouncycastle:bcprov-jdk18on:1.82")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

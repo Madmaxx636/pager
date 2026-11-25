@@ -4,7 +4,7 @@
 # start one again in the app (Admin > Bridges > Start) or with `docker compose up -d <name>`, and it is not stopped again while it is in use.
 # Usage: server/scripts/stop-unused-bridges.sh [--days N] [--now] [--dry-run]     |     --install-cron | --remove-cron   (weekly, Sundays 05:30)
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 DAYS=7; DRY=0
 while [ $# -gt 0 ]; do case "$1" in
   --days) DAYS="${2:?days}"; shift 2;;

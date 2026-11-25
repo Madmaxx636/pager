@@ -27,7 +27,7 @@ for (const [title, dir] of projects) {
   out.push("");
 }
 out.push("## Android app", "", "Main libraries (all Apache-2.0 unless noted): Jetpack Compose and AndroidX, Material 3 and its icons, Kotlin and kotlinx.serialization / coroutines, OkHttp,",
-  "ZXing (QR codes), the matrix-rust-sdk crypto bindings (`org.matrix.rustcomponents:crypto-android`, Apache-2.0) and JNA (Apache-2.0 / LGPL-2.1 dual).", "",
+  "ZXing (QR codes), Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`, Bouncy Castle licence, an MIT-style licence; only its Ed25519 signature check is used, for the update information), the matrix-rust-sdk crypto bindings (`org.matrix.rustcomponents:crypto-android`, Apache-2.0) and JNA (Apache-2.0 / LGPL-2.1 dual).", "",
   "## Bridges (separate programs run by the server)", "", "WhatsApp, Signal, Google Messages, Messenger, Slack, X, Bluesky and LinkedIn use the open-source mautrix bridges (AGPL-3.0), run as unmodified container images.",
   "Synapse (AGPL-3.0 and a commercial licence), PostgreSQL (PostgreSQL licence), Caddy (Apache-2.0).", "");
 writeFileSync("THIRD_PARTY_LICENSES.md", out.join("\n"));

@@ -4,7 +4,7 @@
 # Install:  ./scripts/logwatch.sh --install        Remove:  ./scripts/logwatch.sh --remove        Look:  ./scripts/logwatch.sh --show
 # Your own "this is harmless" patterns go in data/logwatch.ignore (one regular expression per line).
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"; UNIT_DIR="$HOME/.config/systemd/user"; UNIT="pager-logwatch.service"
 command -v python3 >/dev/null || { echo "Python 3 is needed" >&2; exit 1; }
 

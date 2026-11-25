@@ -45,6 +45,9 @@ for dir in data/bridges/*/; do
 done
 
 if [ "${1:-}" != "--no-restart" ]; then
-  docker compose restart $(docker compose config --services | grep -E '^(whatsapp|signal|gmessages|messenger|discord|instagram|telegram)$')
+  bridges="$(docker compose config --services | grep -E '^(whatsapp|signal|gmessages|messenger|discord|instagram|telegram)$' || true)"
+  # (with no names, "docker compose restart" restarts everything, Synapse and the database too)
+  # shellcheck disable=SC2086
+  [ -z "$bridges" ] || docker compose restart $bridges
 fi
 echo "Bridge defaults applied to: $(ls -d data/bridges/*/ | xargs -n1 basename | tr '\n' ' ')"

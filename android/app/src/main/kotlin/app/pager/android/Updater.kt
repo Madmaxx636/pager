@@ -23,11 +23,14 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import org.bouncycastle.math.ec.rfc8032.Ed25519
 
 /**
- * Updates from GitHub (the release tagged "updates") and from your own server: both publish latest.json (version, file, checksum) next to the APK.
- * This asks them, takes the newer answer, downloads that APK, checks the checksum and hands it to Android's installer. Android itself refuses an APK not signed by the same key as the
- * installed app, so a swapped file cannot replace Pager.
+ * Updates from GitHub (the release tagged "updates") and from your own server: both publish latest.json (version, file, checksum) and latest.json.sig next to the APK.
+ * This asks them, takes the newer answer, downloads that APK, checks the checksum and hands it to Android's installer.
+ *
+ * What stops a swapped file: the update information must carry a signature made with the project's release key, checked here (the desktop apps do the same). Android's own check that an
+ * update is signed by the same key as the installed app does not do this job while the published apps carry the standard Android debug key, which anyone can sign with.
  */
 object Updater {
     /**
@@ -91,20 +94,54 @@ object Updater {
         return Info(s("version") ?: code.toString(), code, (base ?: (server.trimEnd('/') + "/updates/")) + file, (s("sha256") ?: return null).lowercase(), s("notes") ?: "", fp(s("signer")), history)
     }
 
-    /** Asks GitHub and the server, and takes whichever has the newer version. Only fails when neither could be reached. */
+    /** The release key's public half: the raw 32 bytes of the Ed25519 key in desktop/update-pubkey.pem (a unit test checks they are the same key). */
+    internal const val RELEASE_KEY_HEX = "4547991f6417b73648dd7fcf48975a8376e859f4625a8756d12175d22fda5d91"
+    private val releaseKey: ByteArray by lazy { RELEASE_KEY_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
+
+    /** True when [signature] (the 64 raw bytes of latest.json.sig) is [key]'s signature of exactly these [manifest] bytes. */
+    internal fun verifyManifest(manifest: ByteArray, signature: ByteArray, key: ByteArray = releaseKey): Boolean =
+        signature.size == 64 && key.size == 32 && try { Ed25519.verify(signature, 0, key, 0, manifest, 0, manifest.size) } catch (_: Exception) { false }
+
+    /** What one place (GitHub, or your server) had to say. */
+    internal sealed interface Source {
+        data class Offer(val info: Info) : Source
+        /** It had no update information, or none for this phone. */
+        object Empty : Source
+        /** It had update information that is not signed by the release key: not to be trusted, so not used. */
+        object Unsigned : Source
+    }
+
+    /** Reads one place's update information. [get] gives the bytes at an address, null when nothing is there (404), and throws when the place cannot be reached. */
+    internal fun readSource(base: String, server: String, abis: List<String>, get: (String) -> ByteArray?, key: ByteArray = releaseKey): Source {
+        val manifest = get(base + "latest.json") ?: return Source.Empty
+        // The checksum in it is only worth something if the information is what the project published.
+        val signature = get(base + "latest.json.sig")
+        if (signature == null || !verifyManifest(manifest, signature, key)) return Source.Unsigned
+        return parse(manifest.toString(Charsets.UTF_8), server, abis, base)?.let { Source.Offer(it) } ?: Source.Empty
+    }
+
+    private fun httpGet(url: String): ByteArray? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 15_000
+        if (c.responseCode == 404) return null
+        return c.inputStream.use { it.readBytes() }
+    }
+
+    /** Asks GitHub and the server, and takes whichever has the newer version. Only fails when neither could be reached, or when all that was found was not signed by the release key. */
     private fun fetch(server: String): Info? {
-        var best: Info? = null; var reached = false; var failure: Exception? = null
+        val abis = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(listOf("arm64-v8a"))
+        var best: Info? = null; var reached = false; var failure: Exception? = null; var unsigned = false
         for (base in listOfNotNull(GITHUB, server.takeIf { it.isNotBlank() }?.let { it.trimEnd('/') + "/updates/" })) {
             try {
-                val c = URL(base + "latest.json").openConnection() as HttpURLConnection
-                c.connectTimeout = 10_000; c.readTimeout = 15_000
-                if (c.responseCode == 404) { reached = true; continue }
-                val info = parse(c.inputStream.bufferedReader().use { it.readText() }, server, base = base)
-                reached = true
-                if (info != null && (best == null || info.code > best.code)) best = info
+                when (val s = readSource(base, server, abis, ::httpGet)) {
+                    is Source.Offer -> { reached = true; if (best == null || s.info.code > best.code) best = s.info }
+                    Source.Empty -> reached = true
+                    Source.Unsigned -> { reached = true; unsigned = true }
+                }
             } catch (e: Exception) { failure = e }
         }
         if (!reached && failure != null) throw failure
+        if (best == null && unsigned) throw java.io.IOException("the update information isn't signed by the Pager release key, so it was ignored")
         return best
     }
 

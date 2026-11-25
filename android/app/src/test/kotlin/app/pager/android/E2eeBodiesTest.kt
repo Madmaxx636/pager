@@ -23,6 +23,28 @@ class E2eeBodiesTest {
         assertTrue(E2eeBodies.toDevice(parse("""{"messages":{"@a:x":{"D":null}}}""")).toString().contains("\"D\"").not())
     }
 
+    // The library reads the to-device part of a sync as {"events": [...]}. A bare array parses only while it is empty: with an event in it the library reads that event as the whole
+    // list ("invalid type: map, expected a sequence at line 1 column 1") and loses the whole batch, which is where new encryption keys arrive.
+    @Test fun toDeviceEventsAreHandedOverInsideAnEventsObject() {
+        val ev1 = """{"type":"m.room.encrypted","sender":"@bob:x","content":{"algorithm":"m.olm.v1.curve25519-aes-sha2","ciphertext":{"k":{"type":0,"body":"AA"}}}}"""
+        val ev2 = """{"type":"m.room_key_request","sender":"@bob:x","content":{"action":"request"}}"""
+        val out = parse(E2eeBodies.syncToDevice(parse("[$ev1,$ev2]"))) as JsonObject
+        assertEquals(setOf("events"), out.keys)                                   // an object, never the bare array
+        val events = out["events"] as kotlinx.serialization.json.JsonArray
+        assertEquals(2, events.size)
+        assertEquals(parse(ev1), events[0]); assertEquals(parse(ev2), events[1])  // the events themselves are untouched
+    }
+
+    @Test fun noToDeviceEventsStillGivesAnEventsObject() {
+        assertEquals("""{"events":[]}""", E2eeBodies.syncToDevice(null))
+        assertEquals("""{"events":[]}""", E2eeBodies.syncToDevice(parse("[]")))
+        assertEquals("""{"events":[]}""", E2eeBodies.syncToDevice(parse("""{"events":[1]}""")))    // not a list: nothing is passed on rather than something the library cannot read
+    }
+
+    @Test fun onlyEventObjectsAreHandedOver() {
+        assertEquals("""{"events":[{"type":"a"}]}""", E2eeBodies.syncToDevice(parse("""[1,"x",null,{"type":"a"},[2]]""")))
+    }
+
     @Test fun aBackupBecomesAListOfKeysThatNameTheirRoomAndSession() {
         val backup = parse("""{"!r1:x":{"S1":{"session_key":"a","algorithm":"m.megolm.v1.aes-sha2"},"S2":{"session_key":"b"}},"!r2:x":{"S3":{"session_key":"c"}}}""") as JsonObject
         val out = E2eeBodies.backupToExport(backup)

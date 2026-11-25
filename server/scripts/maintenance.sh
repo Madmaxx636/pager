@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Routine upkeep of the server, by itself, every night (around 05:15, after the nightly backup). Each job is separate: one failing never stops the rest.
 #   units       a Pager timer or service that is installed but stopped is started again
+#   updates     says so when the web app and API cannot update themselves (someone has changed a file of the code on this computer: auto-update.sh never updates over that)
 #   containers  reports a container that is not running (never starts one: you may have stopped it on purpose)
 #   backup      makes a backup if the newest is older than 30 hours (needs the backup key, see backup-schedule.sh)
 #   bridges     looks every night for newer bridge versions and installs them one at a time (a bridge that does not start is put back), after a backup less than 36 hours old
@@ -13,7 +14,7 @@
 # The result of the last run is in data/api/maintenance.json (Admin > Logs warns when a job failed or nothing ran for 3 days); the log is data/maintenance.log.
 # Install: ./scripts/maintenance.sh --install    Remove: --remove    Run now: --now    Only look, change nothing: --dry-run    Show the last run: --status
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"; UNIT_DIR="$HOME/.config/systemd/user"
 LOG="$ROOT/data/maintenance.log"; STATUS="$ROOT/data/api/maintenance.json"
 SYNAPSE_REPO="docker.io/matrixdotorg/synapse:latest"; DRY="${DRY:-}"
@@ -87,6 +88,17 @@ job_units() {
   echo "${fixed:+started again:$fixed}${fixed:-all running}"
 }
 
+job_updates() {
+  # The web app and the API update themselves from GitHub (auto-update.sh). That stops, with only a line in its own log, when a file of the code was changed on this computer:
+  # it never updates over changes of its own. Say so here, where Admin > Logs shows it.
+  local root dirty target; root=$(cd .. && pwd)
+  dirty=$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null | awk '{print $2}' | head -5 | tr '\n' ' ')
+  [ -z "$dirty" ] || { echo "the web app and API are NOT updating: this server has changes of its own in: ${dirty}(undo each with: git checkout -- <file>)"; return 1; }
+  target=$(git -C "$root" rev-parse "origin/${PAGER_BRANCH:-master}" 2>/dev/null)
+  [ -z "$target" ] || [ "$(cat data/.auto-update-bad 2>/dev/null)" != "$target" ] || { echo "the newest version failed here before, so it is skipped until a newer one arrives"; return 1; }
+  echo "up to date: version $(cat "$root/VERSION" 2>/dev/null)"
+}
+
 job_containers() {
   local down; down=$(docker compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1}' | tr '\n' ' ')
   [ -z "$down" ] || { echo "not running: $down"; return 1; }
@@ -155,7 +167,7 @@ job_synapse() {
 # image if it does not come up healthy. The database stays on its major version (postgres:16), which is only changed on purpose.
 IMAGE_TAGS=("caddy:2-alpine" "postgres:16-alpine")
 job_images() {
-  local tag svcs svc ref have new notes="" bad=0 i ok h
+  local tag svcs svc ref have plan notes="" bad=0 i ok h
   for tag in "${IMAGE_TAGS[@]}"; do
     ref=$(docker compose config --format json | python3 -c "
 import json,sys
@@ -168,8 +180,11 @@ t=sys.argv[1]; print(' '.join(k for k,v in json.load(sys.stdin)['services'].item
     [ -n "$ref" ] && [ -n "$svcs" ] || continue
     svc=${svcs%% *}; have=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$svc" | head -1)" 2>/dev/null)
     docker pull -q "$ref" >/dev/null 2>&1 || { notes="$notes $tag: could not look;"; bad=1; continue; }
-    new=$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null)
-    [ -n "$new" ] && [ "$new" != "$have" ] || { notes="$notes $tag current;"; continue; }
+    # Ask Docker Compose itself whether the running container still matches the image the tag points to now. (Comparing the two image ids here by hand always said "different":
+    # a container reports its image's config id and a tag its manifest id, so every night said "updated" while nothing was.)
+    # shellcheck disable=SC2086
+    plan=$(docker compose --dry-run up -d --no-deps $svcs 2>&1)
+    case "$plan" in *[Rr]ecreate*) ;; *) notes="$notes $tag current;"; continue;; esac      # (no pipe: with pipefail, grep -q ending early can make a match look like a miss)
     case "$tag" in postgres*) h=$(hours_since_backup); [ "$h" -le 24 ] || { notes="$notes $tag newer but the newest backup is $h hours old, so not now;"; continue; };; esac
     [ -z "$DRY" ] || { notes="$notes $tag would be updated ($svcs);"; continue; }
     # shellcheck disable=SC2086
@@ -210,6 +225,7 @@ job_cleanup() {
 [ -z "$DRY" ] || log "(dry run: nothing is changed)"
 log "== maintenance started"
 run units job_units
+run updates job_updates
 run containers job_containers
 run backup job_backup
 run bridges job_bridges

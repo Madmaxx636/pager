@@ -7,7 +7,7 @@ import { HttpError, asUser, registerUser, synapseAdmin, verifyPassword, whoami }
 
 /** Wrong admin passwords on the recover screen, per admin, so the screen cannot be used to guess a password. */
 const recoverTries = new Map<string, number[]>();
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bridgeRequest } from "./bridges.ts";
@@ -20,6 +20,21 @@ const bridgeDownUntil = new Map<string, number>();
 const lastWhoami = new Map<string, { logins: unknown[]; at: number }>();
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+
+/** Compares two secrets without the time it takes depending on how much of them matches (both are hashed first, so their lengths do not show either). */
+export function safeEqual(a: unknown, b: unknown): boolean {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const h = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(h(a), h(b));
+}
+
+/**
+ * One piece of an address that is passed on to a bridge. Pieces that are an identifier (a phone number, a name, a login) may be percent-encoded, but must not say "go up a folder"
+ * once decoded (.. or an encoded slash would reach other parts of the bridge's own interface, which the lists below do not allow).
+ */
+export function goodSegment(piece: string): boolean {
+  try { const d = decodeURIComponent(piece); return d.length > 0 && d !== "." && d !== ".." && !/[\/\\\u0000]/.test(d); } catch { return false; }
+}
 
 /** The raw bytes of a request body (a voice message), up to [max]. */
 async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
@@ -146,9 +161,9 @@ export function createApp(cfg: Config) {
     if (url.pathname === "/api/signup" && method === "POST") {
       const { username, password, invite } = await readJson(req);
       // The admin invite code works even when signups are otherwise closed, and creates an administrator.
-      const asAdmin = !!cfg.signup.adminInviteCode && invite === cfg.signup.adminInviteCode;
+      const asAdmin = !!cfg.signup.adminInviteCode && safeEqual(invite, cfg.signup.adminInviteCode);
       if (cfg.signup.mode === "closed" && !asAdmin) throw new HttpError(403, "Signups are closed");
-      if (!asAdmin && cfg.signup.mode === "invite" && (!cfg.signup.inviteCode || invite !== cfg.signup.inviteCode))
+      if (!asAdmin && cfg.signup.mode === "invite" && (!cfg.signup.inviteCode || !safeEqual(invite, cfg.signup.inviteCode)))
         throw new HttpError(403, "Invalid invite code");
       if (typeof username !== "string" || !USERNAME_RE.test(username))
         throw new HttpError(400, "Username must be 3-32 chars: a-z, 0-9, . _ -");
@@ -394,7 +409,8 @@ export function createApp(cfg: Config) {
         if (!dockerAvailable()) throw new HttpError(409, "Server control isn't turned on");
         const c = await findContainer(b.id);
         if (!c) throw new HttpError(404, "Not running");
-        return send(res, 200, { log: await logs(c.id, Number(url.searchParams.get("tail") ?? 200)) });
+        const tail = Number(url.searchParams.get("tail") ?? 200);
+        return send(res, 200, { log: await logs(c.id, Number.isFinite(tail) ? tail : 200) });
       }
       if (parts[1] === "bridges" && parts[2] && parts[3] === "settings") {
         const b = bridgeById(parts[2]);
@@ -456,13 +472,13 @@ export function createApp(cfg: Config) {
       const rest = "/" + parts.slice(2).join("/");
       const allowed =
         (method === "GET" && rest === "/login/flows") ||
-        (method === "POST" && /^\/login\/start\/[\w.-]+$/.test(rest)) ||
-        (method === "POST" && /^\/login\/step\/[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(rest)) ||
-        (method === "POST" && /^\/logout\/[\w.:@!-]+$/.test(rest)) ||
+        (method === "POST" && /^\/login\/start\/[\w.-]+$/.test(rest) && goodSegment(rest.slice(13))) ||
+        (method === "POST" && /^\/login\/step\/[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(rest) && rest.slice(12).split("/").every(goodSegment)) ||
+        (method === "POST" && /^\/logout\/[\w.:@!-]+$/.test(rest) && goodSegment(rest.slice(8))) ||
         (method === "GET" && rest === "/contacts") ||
         (method === "POST" && rest === "/search_users") ||
-        (method === "GET" && /^\/resolve_identifier\/[^/]+$/.test(rest)) ||
-        (method === "POST" && /^\/create_dm\/[^/]+$/.test(rest));
+        (method === "GET" && /^\/resolve_identifier\/[^/]+$/.test(rest) && goodSegment(rest.slice(20))) ||
+        (method === "POST" && /^\/create_dm\/[^/]+$/.test(rest) && goodSegment(rest.slice(11)));
       if (!allowed) throw new HttpError(404, "Not found");
       const body = method === "POST" ? await readJson(req) : undefined;
       const result = await bridgeRequest(cfg, bridge, userId, method, rest, body, url.searchParams);

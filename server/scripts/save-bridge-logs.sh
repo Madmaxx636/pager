@@ -8,7 +8,7 @@
 # Lines about the web requests the Pager app makes to the bridge ("Access component=provisioning") are left out: they are most of the log and say nothing about the bridge.
 # Each file is cut back to its newest 10 MB once it passes 20 MB, so this never fills the disk.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 DIR=data/bridge-logs; mkdir -p "$DIR/.last"
 case "${1:-}" in
   --install) command -v crontab >/dev/null || { echo "No crontab here." >&2; exit 1; }

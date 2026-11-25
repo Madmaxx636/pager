@@ -14,6 +14,15 @@ object E2eeBodies {
         else -> e
     }
 
+    /**
+     * What the library wants for the to-device part of a /sync response: an OBJECT with the events inside, {"events": [...]}. The web library takes the bare array,
+     * and this app passed the bare array too: the library then read the first event as the whole list ("invalid type: map, expected a sequence") and dropped the
+     * entire batch, and a batch is where the keys to read new encrypted messages arrive, which the server never sends twice. (An empty array happened to be accepted,
+     * which is why this showed only when something arrived.)
+     */
+    fun syncToDevice(events: JsonElement?): String =
+        JsonObject(mapOf("events" to ((events as? JsonArray)?.let { a -> JsonArray(a.filterIsInstance<JsonObject>()) } ?: JsonArray(emptyList())))).toString()
+
     /** A to-device request body must look like {"messages": {user: {device: content}}}; the library may hand over just the inner map. */
     fun toDevice(body: JsonElement): JsonElement {
         val clean = stripNulls(body)

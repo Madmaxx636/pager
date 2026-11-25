@@ -4,6 +4,29 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.34 (phone, desktop, web, server)
+
+From a full audit of the code and the server on 2026-11-20. What it found that mattered, and what was done.
+
+**Phone**
+
+- **Encrypted messages that arrived after you signed in could not be opened (phone):** the phone handed the encryption library the keys that come with each update in the wrong shape. The library accepts that shape only while the list is empty. With a key in it, it read the first key as the whole list, refused all of them, and the server never sends a key twice. That is the "Serialization: invalid type: map, expected a sequence" in the phone's log (856 times between 11-03 and 11-24; every one of the key messages is of the type `m.room.encrypted`, the encrypted room keys) and every "the key never arrived" since the phone's encryption was added on 2026-10-09. Chats that were not encrypted were not affected, and neither were the desktop and web apps, which give the library its keys the way it wants them. Reproduced in an Android emulator with a second, real encrypting device: the old version logs exactly that and shows "No messages yet", and this version opens the chat, an earlier chat the old version had failed on too, and sending from the phone works. Messages already stuck may open after you update (it depends on whether the server still holds their keys); new ones will open as they should.
+- **The phone now checks that its update information is signed (phone):** the list of updates (`latest.json`) must carry a signature made with the project's release key, the same check the desktop apps already made. Before, the phone only checked the downloaded file against the checksum written in that list, and that the file was signed with the same key as the installed app. The published phone apps carry the standard Android debug key, which anyone can sign with, so anyone who could put a file on the update page of GitHub or of your server could have had your phone offer it, and installing it only needed a tap. Your phone takes this update the old way, once; every later one is checked. (If an update is ever refused for this reason, the update screen says so.) Tried in the emulator: a forged update list (version 9.9.9, signature that does not match) was offered by the old version and ignored by this one, and the real release on GitHub still checks out.
+
+**Phone, desktop and web**
+
+- **A lost connection is no longer filed as a problem:** the phone's problem list held 119 entries like "Unable to resolve host", and the desktop log the same with "Failed to fetch". All of them were the home router restarting at 05:00 every morning (the server's network cable shows the link going down at 05:00:31 and back a minute or so later; the phone and the server both lose DNS then). They are noted in the activity trail now ("no connection ... trying again", then "working again"), and only an outage of 15 minutes or more becomes a problem, so real errors, like the encryption one above, are no longer buried. A server error (HTTP 500 and up), a certificate that does not check out and anything else that is not a lost connection are still problems.
+
+**Server** (the web app and API arrive by the server's own updater; the web server settings by a reload)
+
+- **The server's own copy had stopped updating:** the web app on the server, the page people open in a browser, was stuck on 0.6.19 from 11-14 until today. A file copied onto the server by hand made its automatic updater refuse to update, and it only said so in its own log. It now names the files in that log, and the nightly upkeep reports it where Admin > Logs shows it.
+- **The nightly upkeep said "caddy updated" every night when nothing was:** it compared two kinds of image id that never match. It now asks Docker Compose whether the container really is out of date.
+- **Visitors' real addresses now reach Synapse:** every visitor looked like the Docker gateway to Synapse, so its limit on login attempts was one limit for everybody (five wrong tries from anywhere could keep everyone else from signing in), and the Admin page showed no real addresses. Caddy now passes on the address its front server gives it.
+- **The web app is sent with a Content-Security-Policy and a Permissions-Policy:** only the app's own scripts (and WebAssembly, which the encryption library is) may run, nothing can be embedded as a plug-in or framed by another site. The end-to-end tests now run the app under exactly that policy and fail if the browser blocks anything.
+- **Files with secrets are readable only by you:** `.env`, `homeserver.yaml`, one bridge's registration and the admin page's settings (which hold the invite code) could be read by any other account on the machine. Setup now sets this every time it runs.
+- **API:** an address that hid a slash or a "go up a folder" in a percent code is refused before it reaches a bridge; the signup codes are compared in a way that does not depend on how much of them matches; a bridge that answers with a plain page instead of data gives a clear 502 instead of an internal error.
+- **Bridge logs are kept** across bridge updates (`data/bridge-logs/`, saved every five minutes), and `__pycache__` and the `data` link no longer show up as changes in `git status` on a server.
+
 ## 0.6.33 (desktop, web)
 
 For "notifications stopped showing on Windows but still show on Linux". I could not find the cause in the Windows log, so this version records what happens to each alert, to find it next time.

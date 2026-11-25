@@ -57,6 +57,9 @@ done
 if [ "${1:-}" != "--no-restart" ] && [ "$changed" = 1 ]; then
   docker compose restart synapse
   sleep 15
-  docker compose restart $(docker compose config --services | grep -E '^(whatsapp|signal|gmessages|messenger|discord|instagram|telegram)$')
+  bridges="$(docker compose config --services | grep -E '^(whatsapp|signal|gmessages|messenger|discord|instagram|telegram)$' || true)"
+  # (with no names, "docker compose restart" restarts everything, Synapse and the database too)
+  # shellcheck disable=SC2086
+  [ -z "$bridges" ] || docker compose restart $bridges
 fi
 echo "Double puppeting is on for: $(ls -d data/bridges/*/ | xargs -n1 basename | tr '\n' ' ')"

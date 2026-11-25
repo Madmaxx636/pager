@@ -6,7 +6,7 @@
 # Install: ./scripts/backup-schedule.sh --install       Remove: --remove       Run one now: --now       Look: --status
 # Check one: pager verify <file> backup-private.pem      Put one back: PAGER_BACKUP_KEY=backup-private.pem pager restore <file>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"; UNIT_DIR="$HOME/.config/systemd/user"
 
 case "${1:-}" in

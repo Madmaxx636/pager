@@ -62,7 +62,7 @@ Pager itself is AGPL-3.0-only. It includes the packages below, each under its ow
 ## Android app
 
 Main libraries (all Apache-2.0 unless noted): Jetpack Compose and AndroidX, Material 3 and its icons, Kotlin and kotlinx.serialization / coroutines, OkHttp,
-ZXing (QR codes), the matrix-rust-sdk crypto bindings (`org.matrix.rustcomponents:crypto-android`, Apache-2.0) and JNA (Apache-2.0 / LGPL-2.1 dual).
+ZXing (QR codes), Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`, Bouncy Castle licence, an MIT-style licence; only its Ed25519 signature check is used, for the update information), the matrix-rust-sdk crypto bindings (`org.matrix.rustcomponents:crypto-android`, Apache-2.0) and JNA (Apache-2.0 / LGPL-2.1 dual).
 
 ## Emoji names (web, desktop and Android)
 

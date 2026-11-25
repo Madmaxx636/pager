@@ -2,6 +2,7 @@ import { freshUpdates, lostText, newlyLost, updateText } from "./accountalerts";
 import { ATTENTION_FIELD, attentionText, isFresh, raise, type AttentionKind } from "./attention";
 import { attended, usedAgoMs } from "./presence";
 import { crumb, recordIncident } from "./applog";
+import { OFFLINE_PROBLEM_MS, isNoConnection } from "./offline";
 import { badgePng } from "./badgeicon";
 import { KEEP_MESSAGES, LOW_END_KEEP, poolClearMs } from "./memory";
 import { useMemo, useRef, useSyncExternalStore } from "react";
@@ -519,6 +520,8 @@ if (typeof window !== "undefined") {
 }
 
 let syncFailing = false;
+/** When the server was first out of reach in this stretch, and whether that has been filed as a problem (only an outage of 15 minutes or more is one). */
+let offlineSince = 0, offlineFiled = false;
 async function syncLoop(s: Session, signal: AbortSignal) {
   await holdUntilKeys(s, signal).catch(() => {});
   let backoff = 1000;
@@ -578,10 +581,16 @@ async function syncLoop(s: Session, signal: AbortSignal) {
       } catch (e) { console.warn("problem after an update", e); recordIncident("handling an update", String((e as Error)?.message ?? e), (e as Error)?.stack); }
       scheduleSave(); updateBadge();
       if (syncFailing) { crumb("sync", "working again"); syncFailing = false; }
+      offlineSince = 0; offlineFiled = false;
       backoff = 1000;
     } catch (e) {
       if (signal.aborted) return;
-      if (!syncFailing) { syncFailing = true; const st = e instanceof ApiError ? `server answered ${e.status}` : String((e as Error)?.message ?? e); crumb("sync", `failed (${st}), trying again`); if (!(e instanceof ApiError) || e.status >= 500) recordIncident("sync", st); }
+      if (isNoConnection(e)) {
+        // The server out of reach for a minute (the home router restarts, Wi-Fi changes) is not a problem: the activity trail says so, and only an outage that goes on is filed as one.
+        const now = Date.now();
+        if (!syncFailing) { syncFailing = true; offlineSince = now; crumb("sync", `no connection (${String((e as Error)?.message ?? e)}), trying again`); }
+        else if (!offlineFiled && offlineSince && now - offlineSince >= OFFLINE_PROBLEM_MS) { offlineFiled = true; recordIncident("sync", "no connection for 15 minutes"); }
+      } else if (!syncFailing) { syncFailing = true; const st = e instanceof ApiError ? `server answered ${e.status}` : String((e as Error)?.message ?? e); crumb("sync", `failed (${st}), trying again`); if (!(e instanceof ApiError) || e.status >= 500) recordIncident("sync", st); }
       if (e instanceof ApiError && e.status === 401) { void signOutLocal(); return; }
       if (e instanceof ApiError && e.status === 400 && since) { since = undefined; set({ chats: {} }); continue; }
       await new Promise((r) => setTimeout(r, backoff)); backoff = Math.min(backoff * 2, 30000);

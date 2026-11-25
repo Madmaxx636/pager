@@ -27,7 +27,9 @@ export async function bridgeRequest(
     throw new HttpError(502, `${bridge.name} bridge is unreachable`, { dns: code === "EAI_AGAIN" || code === "ENOTFOUND" });
   });
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  // A bridge that is starting up or going down can answer with a plain page instead of JSON: say so, instead of an "Internal error".
+  let data: any;
+  try { data = text ? JSON.parse(text) : {}; } catch { throw new HttpError(502, `${bridge.name} bridge sent an answer that could not be read`); }
   if (!res.ok) throw new HttpError(res.status, data.error ?? `${bridge.name} bridge error`, data);
   return data;
 }

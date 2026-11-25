@@ -15,7 +15,24 @@ npm test                                   # fresh data, start the stack, seed, 
 - Screenshots of the screens the tests pass through are saved in `e2e/shots/` (full size, so a layout can be looked at).
 - Needs docker or podman (the Synapse image is the pinned one from `server/docker-compose.yml`), and Node 22.
 - A test that opens a chat marks it read, so each run starts from fresh data; tests that count unread use chats no other test opens.
-- Not covered yet: the phone app (no emulator here), bridges themselves, calls, and the desktop shell (Electron).
+- Not covered by automatic tests yet: the phone app, bridges themselves, calls, and the desktop shell (Electron). The phone app can be looked at by hand (below).
+
+## The phone app, by hand, in an Android emulator
+
+An emulator and its system image are about 4 GB, so they are installed for the job and removed after (`sdkmanager "emulator" "system-images;android-34;google_apis;x86_64"`, then `avdmanager create avd`).
+
+```bash
+node stack.mjs up && node stack.mjs seed              # the test server
+emulator -avd pagertest -no-window -no-audio -gpu swiftshader_indirect -no-snapshot &
+for p in 18008 18080 18081; do adb reverse tcp:$p tcp:$p; done
+adb install -r ../android/app/build/outputs/apk/debug/app-debug.apk       # then sign in as alice / pw-alice, server http://127.0.0.1:18081
+node --import ../api/node_modules/tsx/dist/loader.mjs phone-sim.mjs "Secure Sam" sam "Hello"   # a second, real encrypting device writes to alice
+adb shell run-as app.pager.android cat files/e2ee-problems.log           # the phone's own encryption log (debug builds)
+```
+
+`phone-sim.mjs` is how the phone's long-standing "the key never arrived" was reproduced and fixed (2026-11-20): use a new page name and user name for each run, so each is a fresh key.
+Files in `.state/updates/` (a `latest.json` and its `latest.json.sig`) are served under `/updates/`, the way a real server does, to try the apps' update checks with a forged list.
+`tests/csp.spec.mjs` runs the app under the same Content-Security-Policy the real web server sends (`serve.mjs` reads it from `server/Caddyfile`) and fails if the browser blocks anything.
 
 ## The test bench (the real desktop app)
 

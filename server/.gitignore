@@ -1,0 +1,5 @@
+# On a real server these are links or folders made while running, not part of the code.
+# ("data" without a trailing slash, because on a server it is a link to another disk, and a rule for folders alone does not match a link.)
+data
+__pycache__/
+*.pyc

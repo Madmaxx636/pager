@@ -9,7 +9,7 @@
 # Install:  ./scripts/auto-update.sh --install       Remove:  ./scripts/auto-update.sh --remove       Run once now:  ./scripts/auto-update.sh --now
 # Log:      data/auto-update.log   (also: journalctl --user -u pager-auto-update)
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$(cd .. && pwd)"; SERVER_DIR="$PWD"; LOG="$SERVER_DIR/data/auto-update.log"
 UNIT_DIR="$HOME/.config/systemd/user"; BRANCH="${PAGER_BRANCH:-master}"
 log() { mkdir -p "$(dirname "$LOG")"; echo "[$(date -Is)] $*" | tee -a "$LOG"; [ "$(wc -l < "$LOG")" -gt 400 ] && tail -n 200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; true; }
@@ -89,7 +89,8 @@ before="$(git -C "$ROOT" rev-parse HEAD)"; target="$(git -C "$ROOT" rev-parse "o
 [ "$(cat "$SERVER_DIR/data/.auto-update-bad" 2>/dev/null)" = "$target" ] && exit 0      # that version failed here before: wait for a newer one
 # If GitHub's history was rewritten (not a straight continuation of this copy), follow it anyway: this copy has no changes of its own (checked next) and GitHub is its source.
 rewritten=0; git -C "$ROOT" merge-base --is-ancestor "$before" "$target" || rewritten=1
-if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then log "this server has changes of its own in the code; not updating over them"; exit 0; fi
+dirty="$(git -C "$ROOT" status --porcelain --untracked-files=no | awk '{print $2}' | head -5 | tr '\n' ' ')"
+if [ -n "$dirty" ]; then log "this server has changes of its own in the code ($dirty); not updating over them. Undo each with: git checkout -- <file>"; exit 0; fi
 
 changed="$(git -C "$ROOT" diff --name-only "$before" "$target")"
 if [ "$rewritten" = 1 ]; then log "GitHub's history was rewritten; following it"; git -C "$ROOT" reset -q --hard "origin/$BRANCH" || { log "couldn't bring in the new version"; exit 0; }

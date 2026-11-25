@@ -1,12 +1,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { createServer, request as rawRequest, type Server } from "node:http";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
-import { createApp } from "../src/app.ts";
+import { createApp, goodSegment, safeEqual } from "../src/app.ts";
 import type { Config } from "../src/config.ts";
 
 const listen = (s: Server) => new Promise<number>((r) => s.listen(0, () => r((s.address() as AddressInfo).port)));
@@ -89,6 +89,7 @@ before(async () => {
     bridgeCalls.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body: await readBody(req) });
     if (req.url!.startsWith("/_matrix/provision/v3/whoami")) return json(res, 200, { logins: [{ id: "123", name: "+1 555" }] });
     if (req.url!.startsWith("/_matrix/provision/v3/login/flows")) return json(res, 200, { flows: [{ id: "qr", name: "QR" }] });
+    if (req.url!.startsWith("/_matrix/provision/v3/resolve_identifier/garbled")) { res.writeHead(502, { "content-type": "text/html" }); return res.end("<html>Bad gateway</html>"); }
     if (req.url!.startsWith("/_matrix/provision/v3/create_dm/left")) return json(res, 200, { dm_room_mxid: "!left:test.local" });
     if (req.url!.startsWith("/_matrix/provision/v3/create_dm/inroom")) return json(res, 200, { dm_room_mxid: "!room:test.local" });
     json(res, 200, { ok: true });
@@ -164,6 +165,41 @@ test("login calls are proxied with the shared secret and the user's ID", async (
 test("unknown networks and unlisted bridge paths are refused", async () => {
   assert.equal((await post("/api/bridges/nope/login/start/qr", {}, "goodtoken")).status, 404);
   assert.equal((await post("/api/bridges/whatsapp/admin/delete", {}, "goodtoken")).status, 404);
+});
+
+// What the API sends on to a bridge is built from the address that was asked for, so an address that says "go up a folder" (or hides a slash in a percent code) must never get through.
+const rawGet = (path: string, token = "goodtoken") => new Promise<number>((resolve, reject) => {
+  const url = new URL(base);
+  const r = rawRequest({ host: url.hostname, port: url.port, path, method: "GET", headers: { authorization: `Bearer ${token}` } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+  r.on("error", reject); r.end();
+});
+test("an address that climbs out of the bridge's folder is refused, and nothing is sent to the bridge", async () => {
+  for (const path of ["/api/bridges/whatsapp/resolve_identifier/%2e%2e", "/api/bridges/whatsapp/resolve_identifier/..%2fwhoami", "/api/bridges/whatsapp/resolve_identifier/a%2Fb", "/api/bridges/whatsapp/resolve_identifier/a%5Cb", "/api/bridges/whatsapp/resolve_identifier/%2e", "/api/bridges/whatsapp/resolve_identifier/%00"]) {
+    bridgeCalls.length = 0;
+    assert.equal(await rawGet(path), 404, path);
+    assert.equal(bridgeCalls.length, 0, `${path} reached the bridge`);
+  }
+  bridgeCalls.length = 0;
+  assert.equal((await post("/api/bridges/whatsapp/create_dm/..%2f..%2fwhoami", {}, "goodtoken")).status, 404);
+  assert.equal((await post("/api/bridges/whatsapp/logout/%2e%2e", {}, "goodtoken")).status, 404);
+  assert.equal(bridgeCalls.length, 0);
+});
+test("ordinary identifiers (phone numbers, names, addresses) still go through", () => {
+  for (const ok of ["%2B15551234567", "alice", "alice%40example.com", "1234567890%40s.whatsapp.net", "+15551234567"]) assert.equal(goodSegment(ok), true, ok);
+  for (const bad of ["", ".", "..", "%2e%2e", "a%2fb", "a%2Fb", "a%5cb", "%00", "%zz"]) assert.equal(goodSegment(bad), false, bad);
+});
+test("a bridge that answers with something that is not JSON gives a clear 502, not an internal error", async () => {
+  const r = await fetch(base + "/api/bridges/whatsapp/resolve_identifier/garbled", { headers: { authorization: "Bearer goodtoken" } });
+  assert.equal(r.status, 502);
+  assert.match((await r.json() as { error: string }).error, /could not be read/);
+});
+test("secrets are compared in a way that does not depend on how much of them matches", () => {
+  assert.equal(safeEqual("family", "family"), true);
+  assert.equal(safeEqual("family", "familx"), false);
+  assert.equal(safeEqual("family", "fam"), false);
+  assert.equal(safeEqual("family", undefined), false);
+  assert.equal(safeEqual(undefined, undefined), false);
+  assert.equal(safeEqual("", ""), true);
 });
 
 test("contact search and DM creation are proxied with login_id", async () => {

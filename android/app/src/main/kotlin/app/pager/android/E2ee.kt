@@ -121,7 +121,7 @@ class E2ee private constructor(
         val batch = (sync["next_batch"] as? JsonPrimitive)?.contentOrNull ?: ""
         val lists2 = DeviceLists(strings(lists?.get("changed")), strings(lists?.get("left")))
         val changes = try {
-            withContext(Dispatchers.IO) { machine.receiveSyncChanges(toDevice.toString(), lists2, counts, fallback, batch, trust) }
+            withContext(Dispatchers.IO) { machine.receiveSyncChanges(E2eeBodies.syncToDevice(toDevice), lists2, counts, fallback, batch, trust) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             // One event the library cannot read must not hold back the rest (the keys in them are never sent again): give them over one at a time.
             val events = (toDevice as? JsonArray) ?: throw e
@@ -130,7 +130,7 @@ class E2ee private constructor(
             var bad = 0; var first = true
             for (ev in events) {
                 try {
-                    val one = withContext(Dispatchers.IO) { machine.receiveSyncChanges(JsonArray(listOf(ev)).toString(), if (first) lists2 else DeviceLists(emptyList(), emptyList()), if (first) counts else emptyMap(), if (first) fallback else null, batch, trust) }
+                    val one = withContext(Dispatchers.IO) { machine.receiveSyncChanges(E2eeBodies.syncToDevice(JsonArray(listOf(ev))), if (first) lists2 else DeviceLists(emptyList(), emptyList()), if (first) counts else emptyMap(), if (first) fallback else null, batch, trust) }
                     infos += one.roomKeyInfos; first = false
                 } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (x: Exception) {
                     bad++
@@ -139,7 +139,7 @@ class E2ee private constructor(
                 }
             }
             if (bad == events.size && events.isNotEmpty() && first) { // nothing at all went in: report the original failure so the update is tried again
-                withContext(Dispatchers.IO) { runCatching { machine.receiveSyncChanges("[]", lists2, counts, fallback, batch, trust) } }
+                withContext(Dispatchers.IO) { runCatching { machine.receiveSyncChanges(E2eeBodies.syncToDevice(null), lists2, counts, fallback, batch, trust) } }
                 throw e
             }
             org.matrix.rustcomponents.sdk.crypto.SyncChangesResult(emptyList(), infos)

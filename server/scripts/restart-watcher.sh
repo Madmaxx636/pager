@@ -4,7 +4,7 @@
 # watcher (a user service on the server) sees the note and runs `docker compose restart`.
 # Install:  ./scripts/restart-watcher.sh --install        Remove:  ./scripts/restart-watcher.sh --remove
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"; DIR="$ROOT/data/api"; UNIT="$HOME/.config/systemd/user/pager-restart-watcher.service"
 
 case "${1:-}" in

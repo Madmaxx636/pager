@@ -11,7 +11,7 @@ USERNS=""; case "$(readlink -f "$(command -v docker)")" in *podman*) USERNS="--u
 yq() { local v=""; [ -L data/bridges ] && v="$(readlink -f data/bridges)"; docker run --rm -i $USERNS -u "$DOCKER_UID" -v "$PWD/data:/work" ${v:+-v "$v:$v"} -w /work docker.io/mikefarah/yq "$@"; }
 rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40; }
 
-touch .env
+( umask 077; touch .env ); chmod 600 .env      # it holds the database password, the signup codes and the registration secret: nobody but you
 # It holds characters the shell treats specially: keep it quoted (older installs wrote it bare).
 sed -i -E "s/^REGISTRATION_SECRET=([^'].*)$/REGISTRATION_SECRET='\1'/" .env
 # Fill in whatever .env doesn't have yet (so you can pre-seed PAGER_DOMAIN, DUCKDNS_*, etc. and let setup add the secrets).
@@ -223,6 +223,10 @@ fi
 ./scripts/double-puppet.sh --no-restart >/dev/null
 # Download as much history as the networks offer; bridge read/delivery state and typing.
 ./scripts/defaults.sh --no-restart >/dev/null
+
+# Files with secrets in them (the homeserver's secrets and database password, every app's registration tokens, the admin page's settings): only you may read them.
+# (Safe whatever started them: the containers run as you, see SYNAPSE_UID and BRIDGE_UID in .env.)
+chmod 600 .env data/synapse/homeserver.yaml data/synapse/appservice-*.yaml data/bridges/*/registration.yaml data/api/settings.json 2>/dev/null || true
 
 echo
 echo "Bridges enabled: ${enabled[*]}"
