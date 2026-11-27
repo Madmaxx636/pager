@@ -4,6 +4,10 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.36 (desktop)
+
+- **Linux: the app no longer slows down and cuts your chats back (desktop):** the desktop app measured its memory by adding up what each of its processes shows, which counts the memory they share (the engine and the system libraries) once per process. On Linux that came to 800 to 1000 MB for an app that really holds about 500, so it sat in its "high" memory level most of the day: it cut every page back to 40 messages over and over and forced a full clean-up of the page's memory every 20 seconds, which is what made typing, sounds and animations lag. It now counts each shared piece once (Linux only; Windows measured it right already) and the forced clean-up runs at most every 3 minutes, and only when memory really is tight.
+
 ## 0.6.35 (desktop, web, server)
 
 From an audit of the desktop app: what it costs while it only sits there, how it starts, and how it saves its chats. Measured with the real desktop app against a test server with months of chat history (`e2e/perf.mjs`).

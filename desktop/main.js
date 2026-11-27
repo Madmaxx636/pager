@@ -55,12 +55,17 @@ let awayInTray = false, minimized = false;   // the window was hidden to the tra
 let win = null, tray = null, quitting = false, unread = 0, themeWatched = false, watchdogStarted = false, badgePng, crashes = [];
 const hidden = process.argv.includes("--hidden");
 
-/** What the app's processes hold privately, in MB, summed. This is the number the limits below are about. */
+/** Linux: what a process really costs, with memory it shares with the others (the libraries, the engine's code) divided between them (the "Pss" line of /proc). Electron's own
+ *  numbers count that shared memory once per process: the app showed 800 to 1000 MB while it held about 500, sat in the "high" level all day and kept cutting every page back. */
+function linuxPssMb(pid) {
+  try { const m = /^Pss:\s+(\d+) kB/m.exec(fs.readFileSync(`/proc/${pid}/smaps_rollup`, "utf8")); return m ? Math.round(Number(m[1]) / 1024) : undefined; } catch { return undefined; }
+}
+/** What the app's processes hold, in MB, summed. This is the number the limits below are about. */
 function memoryNow() {
-  const parts = app.getAppMetrics().map((m) => ({ type: m.type === "Tab" ? "Page" : m.type, mb: Math.round((m.memory.privateBytes ?? m.memory.workingSetSize) / 1024) }));
+  const parts = app.getAppMetrics().map((m) => ({ type: m.type === "Tab" ? "Page" : m.type, mb: (process.platform === "linux" ? linuxPssMb(m.pid) : undefined) ?? Math.round((m.memory.privateBytes ?? m.memory.workingSetSize) / 1024) }));
   return { total: parts.reduce((a, p) => a + p.mb, 0), parts };
 }
-let lastLevel = "ok";
+let lastLevel = "ok", lastGc = 0;
 /** Over 700 MB the page gives back what it can; over 1000 it gives back hard; in the tray it keeps next to nothing. */
 function watchMemory() {
   if (!win || win.isDestroyed()) return;
@@ -69,7 +74,8 @@ function watchMemory() {
   const level = memoryLevel({ hidden: awayInTray || minimized, total, previous: lastLevel });
   if (level !== lastLevel) note(`memory level ${level} (${total} MB${awayInTray ? ", in the tray" : minimized ? ", minimised" : ""})`);
   if (level !== "ok" || lastLevel !== "ok") win.webContents.send("memory", level);
-  if (level !== "ok") win.webContents.executeJavaScript("typeof gc === 'function' && gc()").catch(() => {});
+  // (A full clean-up stops the page for a moment, so not every 20 seconds: when the level changes, and then at most every 3 minutes.)
+  if (level !== "ok" && (level !== lastLevel || Date.now() - lastGc > 180_000)) { lastGc = Date.now(); win.webContents.executeJavaScript("typeof gc === 'function' && gc()").catch(() => {}); }
   lastLevel = level;
 }
 
