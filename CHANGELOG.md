@@ -4,6 +4,16 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.35 (desktop, web, server)
+
+From an audit of the desktop app: what it costs while it only sits there, how it starts, and how it saves its chats. Measured with the real desktop app against a test server with months of chat history (`e2e/perf.mjs`).
+
+- **The desktop app no longer uses CPU while it is minimised or in the tray:** the little animated characters (the mascot) kept animating forever, and the desktop app draws without the graphics card by default, so each frame cost real processor time even when nobody could see it. Minimised it used 12 to 17 percent of a processor; it now uses about 1 percent, and about 3 percent in the tray (the rest is the app still receiving your messages). The animations also pause when the window is in front but you have not touched it for 30 seconds, and start again when you do. Normal use looks the same.
+- **Saving the chats no longer stops the page:** the saved copy that shows your chats at once on the next start was one big record, written again in full after every burst of messages: 75 to 500 ms of a frozen page once an account has a few hundred chats. It is now one record per chat plus an index, and a save writes only the chats that changed. A copy saved by an older version is read once and then converted. The start from the saved copy was checked with the server unreachable: the list shows in about half a second.
+- **A failed save of the chats is noted in the activity trail** and tried again with the next change, instead of being silent.
+- **Desktop: a notification that nobody clicked or closed is let go after half an hour** (the app held on to every one of them until it was closed).
+- **Smaller:** the accounts window is part of the main page file instead of a half-lazy download the build warned about; the web server no longer sends a `bluetooth` entry in its Permissions-Policy header that Chrome and Electron do not know (it logged a warning on every page load). The server's web settings need a reload for this one; the web app and API arrive by the server's own updater.
+
 ## 0.6.34 (phone, desktop, web, server)
 
 From a full audit of the code and the server on 2026-11-20. What it found that mattered, and what was done.

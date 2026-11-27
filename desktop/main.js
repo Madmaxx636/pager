@@ -271,7 +271,8 @@ if (!app.requestSingleInstanceLock()) {
     if (!Notification.isSupported()) { note("notification: this system says it cannot show notifications"); return; }
     const n = new Notification({ title: String(o.title ?? "Pager"), body: String(o.body ?? ""), silent: !!o.silent, icon: path.join(__dirname, "build", "icon.png") });
     // Held until it is gone: a notification nothing refers to can be cleaned up before you click it, and the click then does nothing.
-    shownNotifications.add(n); const forget = () => shownNotifications.delete(n);
+    // (Some systems never report a pop-up that went away on its own, so after half an hour it is let go anyway: the set would otherwise only grow.)
+    shownNotifications.add(n); const gone = setTimeout(() => shownNotifications.delete(n), 30 * 60_000); gone.unref?.(); const forget = () => { clearTimeout(gone); shownNotifications.delete(n); };
     n.on("click", () => {
       forget(); const fresh = !win; showWindow();
       if (!(o.roomId && win)) return;

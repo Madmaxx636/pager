@@ -18,7 +18,7 @@
 		# Only this site's own scripts may run (plus WebAssembly, which the encryption library is), nothing can be embedded as a plug-in, and no other
 		# site can frame the app or take over its links and forms. Pictures, videos, fonts and connections are left open: GIF search and link previews need them.
 		Content-Security-Policy "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
-		Permissions-Policy "microphone=(self), camera=(self), geolocation=(self), payment=(), usb=(), serial=(), bluetooth=()"
+		Permissions-Policy "microphone=(self), camera=(self), geolocation=(self), payment=(), usb=(), serial=()"
 		-Server
 	}
 

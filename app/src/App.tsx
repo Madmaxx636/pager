@@ -14,8 +14,7 @@ const Settings = lazy(() => import("./ui/Settings").then((m) => ({ default: m.Se
 const NewChat = lazy(() => import("./ui/NewChat").then((m) => ({ default: m.NewChat })));
 const Search = lazy(() => import("./ui/Search").then((m) => ({ default: m.Search })));
 const ChatPicker = lazy(() => import("./ui/ChatPicker").then((m) => ({ default: m.ChatPicker })));
-const AccountsModal = lazy(() => import("./ui/Accounts").then((m) => ({ default: m.AccountsModal })));
-import { ImportWatcher } from "./ui/Accounts";
+import { AccountsModal, ImportWatcher } from "./ui/Accounts";   // (the rest of the app uses this file too, so it cannot be a separate download)
 import { useInfoPanelOpen } from "./core/layout";
 const Palette = lazy(() => import("./ui/Palette").then((m) => ({ default: m.Palette })));
 import { SHORTCUTS } from "./core/settings";

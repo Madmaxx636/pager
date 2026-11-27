@@ -3,6 +3,7 @@ import { ATTENTION_FIELD, attentionText, isFresh, raise, type AttentionKind } fr
 import { attended, usedAgoMs } from "./presence";
 import { crumb, recordIncident } from "./applog";
 import { OFFLINE_PROBLEM_MS, isNoConnection } from "./offline";
+import { CACHE_CHAT, CACHE_META, planCacheWrite } from "./cacheplan";
 import { badgePng } from "./badgeicon";
 import { KEEP_MESSAGES, LOW_END_KEEP, poolClearMs } from "./memory";
 import { useMemo, useRef, useSyncExternalStore } from "react";
@@ -143,10 +144,44 @@ function openDb(): Promise<IDBDatabase> {
 async function dbGet<T>(key: string): Promise<T | undefined> {
   try { const db = await openDb(); return await new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get(key); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; }
 }
-async function dbSet(key: string, value: unknown) {
-  try { const db = await openDb(); db.transaction("kv", "readwrite").objectStore("kv").put(value, key); } catch { /* private mode */ }
+
+// The saved copy of the chats: one record per chat and a small index (see cacheplan.ts), written a few chats at a time. Older versions saved one record holding everything ("cache").
+const idbRequest = <T,>(r: IDBRequest<T>) => new Promise<T | undefined>((res) => { r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); });
+/** For each chat, the very object that was last written (one nobody has replaced since needs no writing), and the ids that have a record. */
+let savedChats = new Map<string, ChatState>();
+let storedIds = new Set<string>();
+type SavedCache = { userId: string; since?: string; chats: Record<string, ChatState> };
+async function dbReadCache(): Promise<SavedCache | undefined> {
+  try {
+    const store = (await openDb()).transaction("kv").objectStore("kv");
+    const meta = await idbRequest<{ userId: string; since?: string } | undefined>(store.get(CACHE_META));
+    if (!meta) return undefined;
+    const rows = (await idbRequest<ChatState[]>(store.getAll(IDBKeyRange.bound(CACHE_CHAT, CACHE_CHAT + "\uffff")))) ?? [];
+    return { userId: meta.userId, since: meta.since, chats: Object.fromEntries(rows.filter((c) => c && typeof c.id === "string").map((c) => [c.id, c])) };
+  } catch { return undefined; }
 }
-async function dbDel(key: string) { try { const db = await openDb(); db.transaction("kv", "readwrite").objectStore("kv").delete(key); } catch { /* ignore */ } }
+/** Writes what changed, the index and the removals in one go: all or nothing, so the index never describes chats that are not all there. Says whether it worked. */
+async function dbWriteCache(meta: { userId: string; since?: string; ids: string[] }, changed: [string, ChatState][], removed: string[]): Promise<boolean> {
+  try {
+    const db = await openDb();
+    return await new Promise<boolean>((res) => {
+      const tx = db.transaction("kv", "readwrite"), st = tx.objectStore("kv");
+      for (const [id, c] of changed) st.put(c, CACHE_CHAT + id);
+      for (const id of removed) st.delete(CACHE_CHAT + id);
+      st.put(meta, CACHE_META);
+      st.delete("cache");        // the one-piece cache of older versions, once this one is there
+      tx.oncomplete = () => res(true); tx.onerror = () => res(false); tx.onabort = () => res(false);
+    });
+  } catch { return false; }
+}
+/** Throws the saved copy away (sign-out, "load everything again", a copy of an older kind). */
+async function dbClearCache() {
+  savedChats = new Map(); storedIds = new Set();
+  try {
+    const st = (await openDb()).transaction("kv", "readwrite").objectStore("kv");
+    st.delete("cache"); st.delete(CACHE_META); st.delete(IDBKeyRange.bound(CACHE_CHAT, CACHE_CHAT + "\uffff"));
+  } catch { /* ignore */ }
+}
 
 
 /** Keeps a chat's newest [keep] messages. A hole still being filled stays (while any message from before it is kept); the way back to older history is read again from the oldest one kept. */
@@ -159,26 +194,34 @@ const sliceNewest = (c: ChatState, keep: number, why = ""): ChatState => {
 let saveTimer: number | undefined;
 function scheduleSave() {
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
+  saveTimer = window.setTimeout(async () => {
     const s = state.session; if (!s) return;
-    const chats = Object.fromEntries(Object.entries(state.chats).map(([id, c]) => {
-      const sent = c.messages.filter((m) => m.status === STATUS_SENT);
-      return [id, sent.length <= keepMessages() ? { ...c, messages: sent, typing: [] } : { ...sliceNewest({ ...c, messages: sent }, keepMessages()), typing: [] }];
-    }));
-    void dbSet("cache", { userId: s.userId, since, chats });
+    const now = state.chats, token = since;
+    const plan = planCacheWrite(now, savedChats, storedIds, keepMessages(), (c, keep) => sliceNewest(c, keep));
+    if (!plan.changed.length && !plan.removed.length && token === lastSavedSince) return;
+    if (!(await dbWriteCache({ userId: s.userId, since: token, ids: plan.ids }, plan.changed, plan.removed))) { crumb("cache", "could not save the chats (it tries again with the next change)"); return; }
+    for (const [id] of plan.changed) savedChats.set(id, now[id]);
+    for (const id of plan.removed) { savedChats.delete(id); storedIds.delete(id); }
+    for (const [id] of plan.changed) storedIds.add(id);
+    lastSavedSince = token;
+    lsSet("pager.cacheV", CACHE_VERSION);
   }, 3000);
 }
+let lastSavedSince: string | undefined;
+/** Bump when the way messages are read changes (e.g. pictures that arrive as edits), so old saved chats are read again. It is written with every save: until a copy has been read once, the first start after signing in found no
+ *  version, took the copy for an old one and threw it away. */
+const CACHE_VERSION = 3;
 
 export async function restoreSession(): Promise<boolean> {
   const s = lsGet<Session | null>(SESSION_KEY, null);
   // Sessions saved by older versions had a different shape; make the user sign in again rather than crash.
   if (!s || typeof s.token !== "string" || typeof s.userId !== "string" || typeof s.baseUrl !== "string") { localStorage.removeItem(SESSION_KEY); return false; }
-  let cached = await dbGet<{ userId: string; since?: string; chats: Record<string, ChatState> }>("cache");
+  let cached = await dbReadCache(), olderKind = false;
+  if (!cached) { cached = await dbGet<SavedCache>("cache"); olderKind = !!cached; }      // saved by a version before the one-record-per-chat copy: read once, then saved the new way
   // Caches from before room types were tracked can't tell DMs from groups: resync from scratch.
-  if (cached && Object.values(cached.chats).some((c) => c.network !== "matrix" && !c.roomType)) cached = undefined;
-  // Bump when the way messages are read changes (e.g. pictures that arrive as edits), so old saved chats are read again.
-  const CACHE_VERSION = 3;
-  if (lsGet<number>("pager.cacheV", 0) !== CACHE_VERSION) { cached = undefined; lsSet("pager.cacheV", CACHE_VERSION); }
+  if (cached && Object.values(cached.chats).some((c) => c.network !== "matrix" && !c.roomType)) { cached = undefined; await dbClearCache(); }
+  if (lsGet<number>("pager.cacheV", 0) !== CACHE_VERSION) { cached = undefined; await dbClearCache(); lsSet("pager.cacheV", CACHE_VERSION); }
+  if (cached && !olderKind) { savedChats = new Map(Object.entries(cached.chats)); storedIds = new Set(Object.keys(cached.chats)); lastSavedSince = cached.since; }
   begin(s, cached);
   return true;
 }
@@ -616,7 +659,7 @@ async function signOutLocal() {
   window.clearInterval(retryTimer); e2ee?.close(); e2ee = undefined; waiting.clear(); memberCache.clear();
   localStorage.removeItem(SESSION_KEY);
   try { localStorage.removeItem("pager.identity2"); } catch { /* ignore */ }
-  await dbDel("cache");
+  await dbClearCache();
   http.token = ""; since = undefined;
   blobCache.clear(); void diskSweep(true); forgetTranscripts();
   set({ session: undefined, chats: {}, synced: false, muted: [], bridges: [], isAdmin: false });
@@ -1191,7 +1234,7 @@ export async function resyncFromServer() {
   const s = state.session; if (!s) return;
   window.clearTimeout(saveTimer);
   syncAbort?.abort();
-  await dbDel("cache");
+  await dbClearCache();
   since = undefined;
   set({ chats: {}, synced: false });
   waiting.clear(); memberCache.clear();
