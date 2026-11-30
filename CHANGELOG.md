@@ -4,6 +4,10 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.37 (phone, desktop, web)
+
+- **Voice messages to Signal and WhatsApp work again (phone, desktop, web):** both apps sent a voice message as an m4a file (the desktop app and the phone record AAC in an MP4 container). The Signal bridge was updated on 2026-11-27 and its list of what it takes as a voice message is now only AAC and Ogg/Opus, so it turned the m4a away with "unsupported media type" and Pager showed "Didn't reach Signal: it doesn't accept that kind of file". (The WhatsApp bridge takes only Ogg/Opus voice notes too.) The desktop and web apps now turn the recording into Ogg/Opus before sending (decode, encode with the browser's own Opus encoder), the same way they already did for WebM; the phone records Ogg/Opus directly on Android 10 and later (older phones keep sending m4a). The file type is written as `audio/ogg; codecs=opus`, which is spelled the way both bridges list it. Checked: the desktop app's own converter turns a real m4a into a valid Ogg/Opus file with its length and waveform.
+
 ## 0.6.36 (desktop)
 
 - **Linux: the app no longer slows down and cuts your chats back (desktop):** the desktop app measured its memory by adding up what each of its processes shows, which counts the memory they share (the engine and the system libraries) once per process. On Linux that came to 800 to 1000 MB for an app that really holds about 500, so it sat in its "high" memory level most of the day: it cut every page back to 40 messages over and over and forced a full clean-up of the page's memory every 20 seconds, which is what made typing, sounds and animations lag. It now counts each shared piece once (Linux only; Windows measured it right already) and the forced clean-up runs at most every 3 minutes, and only when memory really is tight.

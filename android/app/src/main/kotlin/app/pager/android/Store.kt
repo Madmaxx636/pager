@@ -1084,7 +1084,7 @@ class Store(private val context: Context) {
 
     fun sendVoice(roomId: String, file: File, durationMs: Long, replyTo: String? = null, waveform: List<Int> = emptyList()) {
         val me = _session.value?.userId ?: return
-        val mime = if (file.extension == "ogg") "audio/ogg" else "audio/mp4"
+        val mime = if (file.extension == "ogg") "audio/ogg; codecs=opus" else "audio/mp4"      // (spelled the way the Signal and WhatsApp bridges list it)
         val txn = UUID.randomUUID().toString()
         val localId = "local-$txn"
         addLocal(roomId, Msg(localId, me, System.currentTimeMillis(), "m.audio", "Voice message", mime = mime, size = file.length(), durationMs = durationMs, voice = true, txn = txn, status = STATUS_SENDING, replyTo = replyTo))

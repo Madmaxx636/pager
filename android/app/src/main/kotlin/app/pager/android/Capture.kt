@@ -31,12 +31,14 @@ class VoiceRecorder(private val context: Context) {
     @Suppress("DEPRECATION")
     fun start(): Boolean {
         cancel()
-        val f = File(context.cacheDir, "voice-${System.currentTimeMillis()}.m4a")
+        // Ogg/Opus where the phone can record it (Android 10 and up): it is the one voice-note format both Signal and WhatsApp take. The m4a before that is sent as it is.
+        val ogg = Build.VERSION.SDK_INT >= 29
+        val f = File(context.cacheDir, "voice-${System.currentTimeMillis()}.${if (ogg) "ogg" else "m4a"}")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
         return runCatching {
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
-            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioChannels(1); r.setAudioSamplingRate(44100); r.setAudioEncodingBitRate(64000)
+            if (ogg) { r.setOutputFormat(MediaRecorder.OutputFormat.OGG); r.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS); r.setAudioChannels(1); r.setAudioSamplingRate(48000); r.setAudioEncodingBitRate(32000) }
+            else { r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioChannels(1); r.setAudioSamplingRate(44100); r.setAudioEncodingBitRate(64000) }
             r.setOutputFile(f.path)
             r.prepare(); r.start()
             rec = r; file = f; startedAt = System.currentTimeMillis(); loudness.clear(); waveform = emptyList(); handler.postDelayed(sampler, 100)

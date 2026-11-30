@@ -879,15 +879,16 @@ export function sendFile(roomId: string, file: File | Blob, name = (file as File
     try {
       let w = extra.w, h = extra.h;
       if (type === "m.image" && !w) { const d = await imageSize(file); w = d?.w; h = d?.h; }
-      // WhatsApp (and Signal) only play Ogg/Opus voice notes, and Chrome records WebM/Opus: convert first, and work out the waveform.
+      // The bridges only take Ogg/Opus voice notes (Signal: "audio/ogg" or AAC, WhatsApp: "audio/ogg; codecs=opus", and both turn away an m4a with "unsupported media type"), while the desktop app and
+      // Chrome record m4a or WebM: convert whatever was recorded first, and work out the waveform. The type is written the way both bridges' lists spell it.
       let wave: number[] | undefined, sendMime = mime, sendName = name, sendBlob: Blob = file, voiceMs = extra.durationMs;
       if (extra.voice) {
-        if (/webm/i.test(mime)) {
-          const v = await toOggOpus(file);
-          if (v) { sendBlob = v.blob; sendMime = "audio/ogg"; sendName = "voice-message.ogg"; wave = v.waveform; voiceMs = v.durationMs || voiceMs; }
-        } else {
-          const v = await voiceInfo(file);      // m4a or ogg go as they are; only the waveform is worked out
-          if (v) { wave = v.waveform; voiceMs = voiceMs || v.durationMs; }
+        const v = /ogg/i.test(mime) ? undefined : await toOggOpus(file);
+        if (v) { sendBlob = v.blob; sendMime = "audio/ogg; codecs=opus"; sendName = "voice-message.ogg"; wave = v.waveform; voiceMs = v.durationMs || voiceMs; }
+        else {
+          const i = await voiceInfo(file);      // already Ogg (or the browser cannot convert): sent as it is, only the waveform is worked out
+          if (i) { wave = i.waveform; voiceMs = voiceMs || i.durationMs; }
+          if (/ogg/i.test(mime) && !/codecs/i.test(mime)) sendMime = "audio/ogg; codecs=opus";
         }
       }
       // In an encrypted room the file is scrambled first; the key goes inside the (encrypted) message.
