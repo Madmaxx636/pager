@@ -70,10 +70,16 @@ class E2ee private constructor(
             if (requests.isEmpty()) break
             for (r in requests) send(r)
         }
-        if (withContext(Dispatchers.IO) { machine.backupEnabled() }) {
+        if (!backupReplaced && withContext(Dispatchers.IO) { machine.backupEnabled() }) {
             for (i in 0 until 20) { val r = withContext(Dispatchers.IO) { machine.backupRoomKeys() } ?: break; send(r) }
         }
     }
+    /**
+     * The server refused a save to this phone's backup because another device made a new one (it answers "Wrong room_keys version"). Saving to the old one
+     * can never work again, and it was tried every ten minutes for days. It stops until the new recovery key is entered or a new backup is made here; the
+     * settings screen asks for the key (see EncryptionStatus.keyChanged).
+     */
+    @Volatile private var backupReplaced = false
     /** One pump at a time: two that overlap both fetch the same waiting requests (a key upload, say) and send them twice, and the server refuses the second. */
     private val pumpLock = kotlinx.coroutines.sync.Mutex()
 
@@ -95,7 +101,13 @@ class E2ee private constructor(
                 is Request.KeysBackup -> Triple(r.requestId, RequestType.KEYS_BACKUP, tx("PUT", "/_matrix/client/v3/room_keys/keys?version=${enc(r.version)}", buildJsonObject { put("rooms", parsed(r.rooms)) }))
                 is Request.RoomMessage -> Triple(r.requestId, RequestType.ROOM_MESSAGE, tx("PUT", "/_matrix/client/v3/rooms/${enc(r.roomId)}/send/${enc(r.eventType)}/${enc(r.requestId)}", parsed(r.content)))
             }
-        } catch (e: Exception) { if (e !is kotlinx.coroutines.CancellationException) noteRequest(r::class.java.simpleName, e); return /* the library will offer the request again */ }
+        } catch (e: Exception) {
+            if (r is Request.KeysBackup && e is ApiException && e.status == 403 && e.message.orEmpty().contains("room_keys version", ignoreCase = true)) {
+                if (!backupReplaced) note("the backup was replaced on another device: saving to it stops until the new recovery key is entered here")
+                backupReplaced = true; return
+            }
+            if (e !is kotlinx.coroutines.CancellationException) noteRequest(r::class.java.simpleName, e); return /* the library will offer the request again */
+        }
         runCatching { withContext(Dispatchers.IO) { machine.markRequestAsSent(id, type, response.toString()) } }
     }
 
@@ -162,9 +174,13 @@ class E2ee private constructor(
             locked.remove(id)
             JsonObject(event + mapOf("type" to (c["type"] ?: JsonPrimitive("m.room.message")), "content" to (c["content"] ?: JsonObject(emptyMap())), "pagerEncrypted" to JsonPrimitive(true)))
         } catch (e: Exception) {
-            val why = when (e) {
-                is org.matrix.rustcomponents.sdk.crypto.DecryptionException.MissingRoomKey -> e.withheldCode?.let { "the sender kept the key back ($it)" } ?: "the key never arrived"
-                is org.matrix.rustcomponents.sdk.crypto.DecryptionException.Megolm -> "the key is here but does not fit (${e.error.take(60)})"
+            val noSession = ((event["content"] as? JsonObject)?.get("session_id") as? JsonPrimitive)?.contentOrNull.isNullOrEmpty()
+            val why = when {
+                // A message marked encrypted with no key session and no algorithm (some bridges send these) is not a normal encrypted message: no key will ever open it.
+                // It was filed as "the key is here but does not fit", which looked like a fault in this phone's keys. Same words as the desktop app.
+                noSession && e is org.matrix.rustcomponents.sdk.crypto.DecryptionException.Megolm -> "cannot be read: it has no key session, so it is not a normal encrypted message"
+                e is org.matrix.rustcomponents.sdk.crypto.DecryptionException.MissingRoomKey -> e.withheldCode?.let { "the sender kept the key back ($it)" } ?: "the key never arrived"
+                e is org.matrix.rustcomponents.sdk.crypto.DecryptionException.Megolm -> "the key is here but does not fit (${e.error.take(60)})"
                 else -> "${e::class.java.simpleName}: ${e.message.orEmpty().take(60)}"
             }
             val session = ((event["content"] as? JsonObject)?.get("session_id") as? JsonPrimitive)?.contentOrNull.orEmpty()
@@ -275,7 +291,7 @@ class E2ee private constructor(
         })
         val version = (created["version"] as? JsonPrimitive)?.contentOrNull ?: throw java.io.IOException("The server did not start a backup")
         // A new backup starts empty: turn the old one off so every key this device has is saved again under the new key.
-        withContext(Dispatchers.IO) { machine.disableBackup(); machine.saveRecoveryKey(key, version); machine.enableBackupV1(pub, version) }
+        withContext(Dispatchers.IO) { machine.disableBackup(); machine.saveRecoveryKey(key, version); machine.enableBackupV1(pub, version) }; backupReplaced = false
         pump()
         return spaced(key.toBase58())
     }
@@ -305,7 +321,7 @@ class E2ee private constructor(
         }
         val listener = object : ProgressListener { override fun onProgress(progress: Int, total: Int) = onProgress(progress, total) }
         val result = withContext(Dispatchers.IO) { machine.importRoomKeysFromBackup(E2eeBodies.backupToExport(rooms).toString(), version, listener) }
-        withContext(Dispatchers.IO) { machine.saveRecoveryKey(key, version); machine.enableBackupV1(pub, version) }
+        withContext(Dispatchers.IO) { machine.saveRecoveryKey(key, version); machine.enableBackupV1(pub, version) }; backupReplaced = false
         pump()
         val rooms2 = result.keys.keys.toList()
         if (rooms2.isNotEmpty()) onKeys?.invoke(rooms2)

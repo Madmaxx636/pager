@@ -164,8 +164,13 @@ function createWindow() {
   // Nothing from the page for a while although the window is on screen: the page is blank or stuck. Start it again.
   if (!watchdogStarted) {
     watchdogStarted = true;
+    // After the computer sleeps, this check runs before the page has had a moment to say it is alive, and the gap looked like a stuck page: a healthy page was
+    // reloaded on waking (four times on 12-04, each time just after the connection came back). A check that itself ran late means the computer was asleep.
+    let lastTick = Date.now();
+    powerMonitor.on("resume", () => { lastBeat = Date.now(); });
     setInterval(() => {
-      if (!win || win.isDestroyed() || awayInTray || minimized) { lastBeat = Date.now(); return; }
+      const now = Date.now(), slept = now - lastTick > 40_000; lastTick = now;
+      if (slept || !win || win.isDestroyed() || awayInTray || minimized) { lastBeat = now; return; }
       if (Date.now() - lastBeat > 45_000) { note("no sign of life from the page for 45 s: reloading it"); lastBeat = Date.now(); win.reload(); }
     }, 15_000).unref();
   }

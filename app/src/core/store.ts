@@ -998,8 +998,12 @@ export function readingOlder(roomId: string, up: boolean) { if (up) { deepNow.ad
 export function trimPulledHistory(now = Date.now()) {
   let chats: typeof state.chats | undefined;
   const readingDeep = new Set([...deepNow].flatMap((id) => pageRooms(state.links, state.solo, id)));
+  // The page on screen is left alone: every new message took it one over the limit, and each 30-second round cut its oldest message, so the page shifted under
+  // you twice a minute (the "list shrank under you ... -1 msg" lines in the log). It is trimmed after you leave it. Other chats are trimmed only once they are
+  // 20 over, in one go, instead of one message at a time.
+  const onScreen = openIds();
   for (const c of Object.values(state.chats)) {
-    if (c.messages.length <= keepMessages() || readingDeep.has(c.id) || now - (deepAt.get(c.id) ?? 0) < poolClearMs(c.messages.length)) continue;
+    if (c.messages.length < keepMessages() + 20 || onScreen.has(c.id) || readingDeep.has(c.id) || now - (deepAt.get(c.id) ?? 0) < poolClearMs(c.messages.length)) continue;
     chats ??= { ...state.chats };
     chats[c.id] = sliceNewest(c, keepMessages(), "left alone for a while");
   }
