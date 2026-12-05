@@ -58,11 +58,22 @@ class LinksTest {
 
     @Test fun mergesChatsInTimeOrderRemembersWhereEachBelongsAndAddsUpUnread() {
         fun msg(id: String, ts: Long) = Msg(id, "@a:x", ts, "m.text", id)
-        val chats = mapOf("s" to ChatState("s", network = "signal", unread = 1, messages = listOf(msg("1", 10), msg("3", 30))), "g" to ChatState("g", network = "gmessages", unread = 2, messages = listOf(msg("2", 20), msg("3", 30))))
+        val chats = mapOf("s" to ChatState("s", network = "signal", unread = 1, messages = listOf(msg("1", 10), msg("3", 30))), "g" to ChatState("g", network = "gmessages", unread = 2, reachedStart = true, messages = listOf(msg("2", 20), msg("3", 30))))
         val m = Links.buildMerged(chats, listOf(listOf("s", "g")), "s")!!
         assertEquals(listOf("1", "2", "3"), m.messages.map { it.id })
         assertEquals(listOf("s", "g", "s"), m.messages.map { it.room })
         assertEquals(3, m.unread); assertEquals("s", m.id)
         assertNull(Links.buildMerged(chats, emptyList(), "s"))
+    }
+
+    @Test fun showsOnlyTheStretchEveryChatHasLoaded() {
+        fun msg(id: String, ts: Long) = Msg(id, "@a:x", ts, "m.text", id)
+        // Signal is loaded back to 10, Google Messages only back to 40: before 40 the Google Messages side is not known yet.
+        val s = ChatState("s", network = "signal", messages = listOf(msg("s10", 10), msg("s20", 20), msg("s50", 50)))
+        val g = ChatState("g", network = "gmessages", messages = listOf(msg("g40", 40), msg("g60", 60)))
+        val links = listOf(listOf("s", "g"))
+        assertEquals(listOf("g40", "s50", "g60"), Links.buildMerged(mapOf("s" to s, "g" to g), links, "s")!!.messages.map { it.id })
+        assertEquals(listOf("s10", "s20", "g40", "s50", "g60"), Links.buildMerged(mapOf("s" to s, "g" to g.copy(reachedStart = true)), links, "s")!!.messages.map { it.id })
+        assertEquals(3, Links.buildMerged(mapOf("s" to s, "g" to g.copy(messages = emptyList())), links, "s")!!.messages.size)
     }
 }

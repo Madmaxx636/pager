@@ -83,7 +83,10 @@ export function buildMerged(chats: Record<string, ChatState>, links: Links, room
   if (ids.length < 2 || !chats[roomId]) return undefined;
   const all = ids.map((id) => chats[id]);
   const seen = new Set<string>(); const messages: Msg[] = [];
-  for (const c of all) for (const m of c.messages) if (!seen.has(m.id)) { seen.add(m.id); messages.push({ ...m, room: c.id }); }
+  // Each chat in the group is loaded back to its own point. Before the latest of those points only some of the chats are loaded, so showing that stretch would look like a
+  // conversation with half of it missing (and the missing half then arrived in the middle of what you were reading). It is shown once every chat has reached back that far.
+  const from = Math.max(0, ...all.filter((c) => !c.reachedStart && c.messages.length).map((c) => c.messages[0].ts));
+  for (const c of all) for (const m of c.messages) if (m.ts >= from && !seen.has(m.id)) { seen.add(m.id); messages.push({ ...m, room: c.id }); }
   messages.sort((a, b) => a.ts - b.ts);
   const prim = chats[roomId];
   return {

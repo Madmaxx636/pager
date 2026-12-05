@@ -16,7 +16,10 @@ export function VideoPlayer({ msg, st, allowed, onLoad }: { msg: Msg; st: AppSet
   const wantsAuto = gif && st.autoPlayGifs && allowed && !st.lowData;
   const [playing, setPlaying] = useState(false);
   const poster = useMxc(msg.poster, 480, allowed || st.autoDownload !== "never");
-  const src = useMxc(msg.mxc, 0, allowed && (wantsAuto || playing));
+  // A clip that came without a preview picture (bridges often send GIFs that way) was a black box with a play button: its own first frame is shown instead.
+  // (Only for GIFs and small clips: the whole file is fetched to get that frame.)
+  const noPoster = !msg.poster && (gif || (msg.size ?? Infinity) <= 8_000_000);
+  const src = useMxc(msg.mxc, 0, allowed && (wantsAuto || playing || noPoster));
   const [failed, setFailed] = useState(false);
   const [visible, setVisible] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -57,7 +60,9 @@ export function VideoPlayer({ msg, st, allowed, onLoad }: { msg: Msg; st: AppSet
       {showVideo
         ? <video ref={vid} src={src} poster={poster} playsInline preload="metadata" onError={() => setFailed(true)} onEnded={() => !gif && setPlaying(false)}
             {...(gif ? { muted: true, loop: true } : { controls: true, autoPlay: true, controlsList: "nodownload" })} />
-        : poster ? <img src={poster} alt={msg.body} /> : <div className="vid-blank" />}
+        : poster ? <img src={poster} alt={msg.body} />
+        : src ? <video src={`${src}#t=0.1`} muted playsInline preload="metadata" aria-label={msg.body} onError={() => setFailed(true)} />
+        : <div className="vid-blank" />}
       {!showVideo && <button className="vid-play" onClick={tap} aria-label="Play video"><Play size={26} fill="currentColor" /></button>}
       {!showVideo && <span className="vid-info">{gif ? "GIF" : clock(msg.durationMs)}{!allowed && msg.size ? ` · ${humanSize(msg.size)}` : ""}</span>}
       {showVideo && !gif && <button className="vid-full" onClick={() => void vid.current?.requestFullscreen?.()} aria-label="Full screen"><Maximize2 size={16} /></button>}

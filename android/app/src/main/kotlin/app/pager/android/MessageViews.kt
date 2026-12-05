@@ -87,6 +87,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -641,6 +642,12 @@ fun Modifier.bubbleTail(style: String, mine: Boolean, color: Color, tailed: Bool
     drawPath(path, color)
 }
 
+/** The first frame of a video file, for a clip that came without a preview picture. */
+private suspend fun firstFrame(f: File): androidx.compose.ui.graphics.ImageBitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val r = android.media.MediaMetadataRetriever()
+    try { r.setDataSource(f.path); r.getFrameAtTime(0)?.asImageBitmap() } catch (_: Exception) { null } finally { runCatching { r.release() } }
+}
+
 /**
  * A video the way chat apps show it: a still picture with a play button and its length, played right there when tapped.
  * Clips that are really GIFs (silent, looping) start by themselves.
@@ -658,6 +665,12 @@ private fun VideoContent(msg: Msg, allowAuto: Boolean, autoPlay: Boolean, fg: Co
     val wantFile = enabled && (playing || autoStart)
     val file by produceState<File?>(null, msg.mxc, wantFile) { value = if (wantFile && msg.mxc != null) store.media.fetch(msg.mxc) else null }
     val poster = rememberMxcImage(msg.poster, 480, enabled = enabled || !s.lowData)
+    // A clip that came without a preview picture (bridges often send GIFs that way) was a black box with a play button: its own first frame is shown instead.
+    // (Only for GIFs and small clips: the whole file is fetched to get that frame.)
+    val stillWanted = enabled && msg.poster == null && !wantFile && (msg.gifLike || (msg.size ?: Long.MAX_VALUE) <= 8_000_000L)
+    val still by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, msg.mxc, stillWanted) {
+        value = if (stillWanted && msg.mxc != null) store.media.fetch(msg.mxc)?.let { firstFrame(it) } else null
+    }
     Box(
         Modifier.widthIn(max = 272.dp).fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Color.Black),
         contentAlignment = Alignment.Center,
@@ -689,7 +702,7 @@ private fun VideoContent(msg: Msg, allowAuto: Boolean, autoPlay: Boolean, fg: Co
                 modifier = Modifier.fillMaxSize(),
             )
             else -> {
-                poster?.let { Image(it, msg.body, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                (poster ?: still)?.let { Image(it, msg.body, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 Box(
                     Modifier.size(54.dp).clip(CircleShape).background(Color(0x99000000)).dpadFocus().clickable { tapped = true; playing = true },
                     contentAlignment = Alignment.Center,

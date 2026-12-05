@@ -62,11 +62,21 @@ describe("one chat made of several", () => {
   const msg = (id: string, ts: number, extra: Partial<Msg> = {}): Msg => ({ id, sender: "@a:x", ts, type: "m.text", body: id, status: 0, mentions: [], ...extra } as Msg);
   const mk = (id: string, network: string, msgs: Msg[], unread = 0) => ({ ...emptyChat(id), network, messages: msgs, unread });
   it("puts every message in time order, remembers where each belongs, and adds up what is unread", () => {
-    const chats = { s: mk("s", "signal", [msg("1", 10), msg("3", 30)], 1), g: mk("g", "gmessages", [msg("2", 20), msg("3", 30)], 2) };
+    const chats = { s: mk("s", "signal", [msg("1", 10), msg("3", 30)], 1), g: { ...mk("g", "gmessages", [msg("2", 20), msg("3", 30)], 2), reachedStart: true } };
     const m = buildMerged(chats, [["s", "g"]], "s")!;
     expect(m.messages.map((x) => x.id)).toEqual(["1", "2", "3"]);
     expect(m.messages.map((x) => x.room)).toEqual(["s", "g", "s"]);
     expect(m.unread).toBe(3); expect(m.id).toBe("s");
+  });
+  it("shows only the stretch every chat has loaded, so no half of the conversation looks missing", () => {
+    // Signal is loaded back to 10, Google Messages only back to 40: before 40 the Google Messages side is not known yet.
+    const chats = { s: mk("s", "signal", [msg("s10", 10), msg("s20", 20), msg("s50", 50)]), g: mk("g", "gmessages", [msg("g40", 40), msg("g60", 60)]) };
+    expect(buildMerged(chats, [["s", "g"]], "s")!.messages.map((x) => x.id)).toEqual(["g40", "s50", "g60"]);
+    // Once Google Messages has reached its first message, everything of Signal shows.
+    const done = { ...chats, g: { ...chats.g, reachedStart: true } };
+    expect(buildMerged(done, [["s", "g"]], "s")!.messages.map((x) => x.id)).toEqual(["s10", "s20", "g40", "s50", "g60"]);
+    // A chat with nothing loaded yet holds nothing back.
+    expect(buildMerged({ ...chats, g: mk("g", "gmessages", []) }, [["s", "g"]], "s")!.messages).toHaveLength(3);
   });
   it("has nothing to merge for a chat on its own", () => {
     expect(buildMerged({ s: mk("s", "signal", []) }, [], "s")).toBeUndefined();

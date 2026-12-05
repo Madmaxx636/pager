@@ -1024,7 +1024,9 @@ export function squeezeMemory(level: MemoryLevel) {
   const idleKeep = level === "high" ? KEEP_IDLE : KEEP_TIGHT;
   const onScreen = openIds();
   // The chat on screen keeps its messages unless memory is critical; someone scrolled up in it keeps up to 500 so the page doesn't jump.
-  const openKeep = level === "critical" ? (deepNow.has(openRoom ?? "") ? 500 : 150) : level === "hidden" ? (deepNow.has(openRoom ?? "") ? 500 : idleKeep) : KEEP_MESSAGES;
+  // In the tray the page on screen is left whole too: the open page loads itself back up whenever it holds too little, so cutting it every time the shell reported
+  // "hidden" (every 20 seconds) read the same history again and again, and the page you came back to was halfway through being rebuilt (gaps, jumps).
+  const openKeep = level === "critical" ? (deepNow.has(openRoom ?? "") ? 500 : 150) : KEEP_MESSAGES;
   let chats: typeof state.chats | undefined;
   for (const c of Object.values(state.chats)) {
     const keep = onScreen.has(c.id) ? openKeep : idleKeep;

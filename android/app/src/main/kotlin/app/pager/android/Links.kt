@@ -85,7 +85,10 @@ object Links {
         if (ids.size < 2 || prim == null) return null
         val all = ids.mapNotNull { chats[it] }
         val seen = HashSet<String>()
-        val messages = all.flatMap { c -> c.messages.map { it.copy(room = c.id) } }.filter { seen.add(it.id) }.sortedBy { it.ts }
+        // Each chat in the group is loaded back to its own point. Before the latest of those points only some of the chats are loaded, so showing that stretch would look like a
+        // conversation with half of it missing (and the missing half then arrived in the middle of what you were reading). It is shown once every chat has reached back that far.
+        val from = all.filter { !it.reachedStart && it.messages.isNotEmpty() }.maxOfOrNull { it.messages.first().ts } ?: 0L
+        val messages = all.flatMap { c -> c.messages.filter { it.ts >= from }.map { it.copy(room = c.id) } }.filter { seen.add(it.id) }.sortedBy { it.ts }
         return prim.copy(
             messages = messages, unread = all.sumOf { it.unread }, reactionUnread = all.sumOf { it.reactionUnread }, reactionTs = all.maxOf { it.reactionTs }, markedUnread = all.any { it.markedUnread },
             reactions = all.fold(emptyMap()) { a, c -> a + c.reactions }, reactionRefs = all.fold(emptyMap()) { a, c -> a + c.reactionRefs },
