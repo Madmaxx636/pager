@@ -100,9 +100,13 @@ job_updates() {
 }
 
 job_containers() {
-  local down; down=$(docker compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1}' | tr '\n' ' ')
-  [ -z "$down" ] || { echo "not running: $down"; return 1; }
-  echo "all running"
+  # Bridges that stop-unused-bridges.sh stopped (nobody logged in for a week) are stopped on purpose: listed, but not a failure.
+  local down="" parked="" svc
+  for svc in $(docker compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1}'); do
+    if [ -f "data/bridges/$svc/.unused-since" ]; then parked="$parked$svc "; else down="$down$svc "; fi
+  done
+  [ -z "$down" ] || { echo "not running: $down${parked:+(stopped as unused: $parked)}"; return 1; }
+  echo "all running${parked:+ (stopped as unused: $parked)}"
 }
 
 job_backup() {
