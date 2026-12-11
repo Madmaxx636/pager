@@ -6,7 +6,7 @@ import { isEmojiOnly } from "../core/format";
 import { AppSettings, bubbleColorsFor, bubbleLook } from "../core/settings";
 import { networkMeta } from "../core/emoji";
 import { niceReason } from "../core/mediatype";
-import { fitBox } from "../core/mediabox";
+import { noteSize, pictureBox } from "../core/mediabox";
 import { LinkPreview } from "../core/api";
 import { me, mediaUrl, preview, retry } from "../core/store";
 import { Avatar, humanSize, useMxc } from "./common";
@@ -150,9 +150,9 @@ function Content({ msg, chat, st, big, onOpen, onVote, onEndPoll }: { msg: Msg; 
   const main = ((): React.ReactNode => { switch (msg.type) {
     case "m.poll": return <PollCard msg={msg} chat={chat} onVote={onVote} onEnd={onEndPoll} />;
     case "m.image": {
-      const box = fitBox(msg.w, msg.h, msg.sticker ? 160 : 320);
+      const box = pictureBox(msg.mxc, msg.w, msg.h, msg.sticker ? 160 : 320);
       // A picture that has just been given an address has no height until it is decoded: without a box of its own the message would collapse for a moment, and the page with it.
-      return img ? <div className={"img-wrap" + (imgReady ? "" : " pending")} style={imgReady ? undefined : { width: box.w, aspectRatio: `${box.w} / ${box.h}` }}><img className={"media" + (msg.sticker ? " sticker" : "")} src={img} alt={msg.body} onClick={onOpen} onLoad={() => setImgReady(true)} onError={() => setImgReady(true)} loading="lazy" decoding="async" />{isGif && !st.autoPlayGifs && <span className="gif-tag">GIF</span>}</div>
+      return img ? <div className={"img-wrap" + (imgReady ? "" : " pending")} style={imgReady ? undefined : { width: box.w, aspectRatio: `${box.w} / ${box.h}` }}><img className={"media" + (msg.sticker ? " sticker" : "")} src={img} alt={msg.body} onClick={onOpen} onLoad={(e) => { noteSize(msg.mxc, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight); setImgReady(true); }} onError={() => setImgReady(true)} loading="lazy" decoding="async" />{isGif && !st.autoPlayGifs && <span className="gif-tag">GIF</span>}</div>
         : <div className="media placeholder" style={{ width: box.w, aspectRatio: `${box.w} / ${box.h}` }} onClick={() => setTapped(true)}>{msg.status === STATUS_SENDING ? "Sending…" : !allowed ? `Click to load${msg.size ? ` · ${humanSize(msg.size)}` : ""}` : ""}</div>;
     }
     case "m.video":

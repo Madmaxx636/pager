@@ -59,8 +59,8 @@ export class Crypto {
       for (const r of requests) await this.send(r);
     }
     // Keys waiting to be saved to the recovery backup are fetched separately.
-    if (await this.machine.isBackupEnabled()) {
-      for (let i = 0; i < 20; i++) { const r = await this.machine.backupRoomKeys(); if (!r) break; await this.send(r); }
+    if (!this.backupReplaced && await this.machine.isBackupEnabled()) {
+      for (let i = 0; i < 20 && !this.backupReplaced; i++) { const r = await this.machine.backupRoomKeys(); if (!r) break; await this.send(r); }
     }
   }
 
@@ -78,10 +78,19 @@ export class Crypto {
         case sdk.RequestType.RoomMessage: res = await this.tx("PUT", `/_matrix/client/v3/rooms/${enc(r.room_id)}/send/${enc(r.event_type)}/${enc(r.txn_id)}`, JSON.parse(r.content ?? r.body)); break;
         default: return; // cross-signing upload needs interactive sign-in; not used yet
       }
-    } catch (e) { this.noteRequest(r.type, e); return; /* the library will offer the request again */ }
+    } catch (e) {
+      // Another device made a new backup, so the server refuses saves to this one ("Wrong room_keys version"). That can never work again, and it was
+      // retried every ten minutes for days. Stop until the new recovery key is entered or a new backup is made here (Settings asks for the key).
+      if (r.type === sdk.RequestType.KeysBackup && /room_keys version/i.test(String((e as { message?: unknown })?.message ?? e))) {
+        if (!this.backupReplaced) this.note("the backup was replaced on another device: saving to it stops until the new recovery key is entered here");
+        this.backupReplaced = true; return;
+      }
+      this.noteRequest(r.type, e); return; /* the library will offer the request again */
+    }
     try { await this.machine.markRequestAsSent(r.id, r.type, JSON.stringify(res ?? {})); } catch { /* closed while the request was in flight */ }
   }
 
+  private backupReplaced = false;
   private failedAt = new Map<string, number>();
   /** A request the library wants sent failed. It offers it again, so say so only now and then: a key upload the server keeps refusing is the kind of thing that leaves messages locked. */
   private noteRequest(type: unknown, e: unknown): void {
@@ -219,7 +228,7 @@ export class Crypto {
     // A new backup starts empty: turn the old one off so every key this device has is saved again under the new key.
     await this.machine.disableBackup();
     await this.machine.saveBackupDecryptionKey(key, version);
-    await this.machine.enableBackupV1(publicKey, version);
+    await this.machine.enableBackupV1(publicKey, version); this.backupReplaced = false;
     void this.pump().catch(() => {});
     return formatRecoveryKey(base64ToBytes(key.toBase64()));
   }
@@ -257,7 +266,7 @@ export class Crypto {
     }
     await this.machine.importBackedUpRoomKeys(rooms, (done: bigint, all: bigint) => onProgress?.(Number(done), Number(all)), info.version);
     await this.machine.saveBackupDecryptionKey(sdk.BackupDecryptionKey.fromBase64(bytesToBase64(raw)), info.version);
-    await this.machine.enableBackupV1(info.publicKey, info.version);
+    await this.machine.enableBackupV1(info.publicKey, info.version); this.backupReplaced = false;
     void this.pump().catch(() => {});
     return total;
   }

@@ -40,7 +40,7 @@ class FakeServer {
       return {};
     };
   }
-  versions = 0; deleted = 0;
+  versions = 0; deleted = 0; wrongPuts = 0;
   backup: { version?: string; auth?: any; keys: Record<string, any> } = { keys: {} };
   backupTx(base: Transport): Transport {
     return async (method, path, body: any) => {
@@ -50,7 +50,10 @@ class FakeServer {
         return this.backup.version ? { version: this.backup.version, auth_data: this.backup.auth, algorithm: "m.megolm_backup.v1.curve25519-aes-sha2" } : (() => { throw new Error("none"); })();
       }
       if (path.includes("/room_keys/keys")) {
-        if (method === "PUT") { for (const [r, v] of Object.entries<any>(body.rooms)) for (const [s, d] of Object.entries<any>(v.sessions)) ((this.backup.keys[r] ??= { sessions: {} }).sessions)[s] = d; return { count: 1, etag: "x" }; }
+        if (method === "PUT") {
+          const v = /version=([^&]+)/.exec(path)?.[1];
+          if (v && v !== this.backup.version) { this.wrongPuts += 1; throw new Error("Wrong room_keys version. Current version is " + this.backup.version); }
+          for (const [r, v] of Object.entries<any>(body.rooms)) for (const [s, d] of Object.entries<any>(v.sessions)) ((this.backup.keys[r] ??= { sessions: {} }).sessions)[s] = d; return { count: 1, etag: "x" }; }
         const one = /\/room_keys\/keys\/([^/?]+)\/([^/?]+)/.exec(path);
         if (one) { const s = this.backup.keys[decodeURIComponent(one[1])]?.sessions?.[decodeURIComponent(one[2])]; if (!s) throw new Error("M_NOT_FOUND"); return s; }
         return { rooms: this.backup.keys };
@@ -156,6 +159,22 @@ describe("end-to-end encryption", () => {
     await expect(bob2.restoreBackup(first)).rejects.toThrow(/doesn't match/);
     expect(await bob2.restoreBackup(fresh)).toBe(1);                 // this device's keys were saved again under the new key
     expect(await bob2.localBackupVersion()).toBe("2");
+    alice.close(); bob1.close(); bob2.close();
+  }, 30000);
+
+  it("a backup replaced on another device: saving to the old one stops instead of failing every round", async () => {
+    const server = new FakeServer();
+    const alice = await Crypto.create(server.tx("@alice:x", "A"), "@alice:x", "A");
+    const bob1 = await Crypto.create(server.backupTx(server.tx("@bob:x", "B1")), "@bob:x", "B1");
+    const bob2 = await Crypto.create(server.backupTx(server.tx("@bob:x", "B2")), "@bob:x", "B2");
+    await alice.receiveSync({}); await bob1.receiveSync({}); await bob2.receiveSync({});
+    const first = await bob1.createBackup(); await bob1.pump();
+    await bob2.restoreBackup(first);
+    await bob1.resetBackup(); await bob1.pump();                     // bob1 makes a new backup; bob2 still holds the old one
+    await alice.encrypt("!room:x", "m.room.message", { msgtype: "m.text", body: "new" }, ["@alice:x", "@bob:x"]);
+    await bob2.receiveSync({ to_device: { events: server.takeInbox("@bob:x", "B2") } });
+    await bob2.pump(); await bob2.pump(); await bob2.pump();
+    expect(server.wrongPuts).toBe(1);                                // refused once, then not tried again
     alice.close(); bob1.close(); bob2.close();
   }, 30000);
 

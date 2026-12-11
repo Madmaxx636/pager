@@ -4,6 +4,14 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.39 (desktop, web, phone)
+
+From the 12-08 to 12-10 logs.
+
+- **Pictures keep their size (desktop, web):** a picture whose message gave no size, or the wrong one (a phone photo stored on its side), got a guessed box that changed size the moment the picture loaded. The list moved by 50 to 300 px, and did it again every time the chat was opened (seen 20 times on Windows on 12-10). The app now remembers the real size of each picture it has shown (the newest 4000), so the box is right from the start after the first time.
+- **Saving keys to a replaced backup stops (desktop, web):** after another device made a new recovery backup, the desktop kept trying to save to the old one every ten minutes ("Wrong room_keys version", 48 times in the Windows log). It now stops until the new recovery key is entered, which Settings already asks for. The phone had this fix in 0.6.38.
+- **Phone:** after that refusal, the phone gave up only after 20 more tries in the same round. It now stops at the first one.
+
 ## 0.6.38 (phone, desktop, web)
 
 - **Merged pages no longer look like half the conversation is missing (phone, desktop, web):** when one person's chats on two networks are shown as one page, each chat is loaded back to its own point, and one often reached days further back than the other. The page showed that stretch anyway, so it read like a conversation with gaps, and the missing messages then arrived in the middle of what you were reading when you scrolled up. A merged page now shows only the stretch that every chat in it has loaded, and the older part appears as soon as the other chats have caught up.

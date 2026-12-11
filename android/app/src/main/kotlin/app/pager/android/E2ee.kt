@@ -71,7 +71,7 @@ class E2ee private constructor(
             for (r in requests) send(r)
         }
         if (!backupReplaced && withContext(Dispatchers.IO) { machine.backupEnabled() }) {
-            for (i in 0 until 20) { val r = withContext(Dispatchers.IO) { machine.backupRoomKeys() } ?: break; send(r) }
+            for (i in 0 until 20) { if (backupReplaced) break; val r = withContext(Dispatchers.IO) { machine.backupRoomKeys() } ?: break; send(r) }
         }
     }
     /**
