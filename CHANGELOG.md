@@ -4,6 +4,17 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.40 (phone, desktop, web)
+
+- **Auto-download photos and videos (phone, desktop):** Settings → Pages on the desktop, Settings → Chat behaviour → Media & links on the phone. Pick a folder once and every new photo and video others send is saved there, named by date and page. It starts from the moment you switch it on, skips your own and stickers, waits for Wi-Fi if media is set to Wi-Fi only, and pauses in Low data. Saved files are ordinary unencrypted files, also those from encrypted pages. Not in the web app.
+- **Send stays on screen (desktop, web):** with many pictures waiting to be sent in a small window, the message box grew wider than the window and pushed Send off the edge. The pictures now scroll inside the box.
+- **Calls (phone, desktop, web):** the "Open in WhatsApp / Signal / Messenger" entries are gone. Pager cannot place those calls (the bridges carry messages only), and opening the other app did not work reliably. The call button now makes an ordinary phone call when the person's number is known, so it shows on phones and not on computers.
+- **Memory (phone, desktop, web):** the phone now gives memory back when Android asks (ready pictures, and in the background the older messages of pages you are not on), and no longer trims the page you are reading. In Low-end mode it keeps half as many pictures ready and decodes photos with half the memory per pixel. Desktop and web drop pictures that are not on screen when memory is short, and keep half as many in Low-end mode.
+- **Jump to a date (phone, desktop, web):** tap a day label in a page, or Page info → Jump to a date, and pick a day. The app loads back that far and shows the first message of that day. It can be stopped while it loads.
+- **Saved replies (phone, desktop, web):** + → Saved replies lists your own ready-made answers; tap one to put it in the message box, and "Edit list" changes them. On the phone it is the same list the car's quick replies use.
+- **"Load this page's full history" after a trim (phone, desktop, web):** on a page that had been cut back to save memory, it started reading again from the newest message. It now carries on from the oldest one showing, 200 messages at a time.
+- **Housekeeping:** desktop moves to Electron 44.13.3 (32-bit Windows to 43.10.1) and the web libraries to their newest minor versions, which closes a reported fault in the build tool (Vite's development server).
+
 ## 0.6.39 (desktop, web, phone)
 
 From the 12-08 to 12-10 logs.

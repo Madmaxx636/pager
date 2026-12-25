@@ -229,6 +229,8 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
     BackHandler(enabled = selId != null) { selId = null }
     var selectable by remember { mutableStateOf<Msg?>(null) }
     var details by remember { mutableStateOf<Msg?>(null) }
+    var savedSheet by remember { mutableStateOf(false) }
+    var pickDate by remember { mutableStateOf(false) }
     var viewerId by remember { mutableStateOf<String?>(null) }
     var attach by remember { mutableStateOf(false) }
     var gifSheet by remember { mutableStateOf(false) }
@@ -288,6 +290,24 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
     var opened by remember(roomId) { mutableStateOf(false) }
     var userDragged by remember(roomId) { mutableStateOf(false) }
     LaunchedEffect(roomId) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) userDragged = true } }
+    // Jump to a date: load back to that day, then bring its first message near the top. Stop (the banner's cross) cancels by clearing the request.
+    val jump by store.jumpDate.collectAsState()
+    val jumpTs = jump?.takeIf { it.first == roomId }?.second
+    LaunchedEffect(roomId, jumpTs) {
+        val ts = jumpTs ?: return@LaunchedEffect
+        userDragged = true                                  // (opening the page must not pull it back to the newest message)
+        groupIds.forEach { store.loadWholeHistory(it, until = ts) }
+        delay(200)                                          // (the list takes in what was loaded)
+        if (groupIds.any { id -> store.chatNow(id)?.let { c -> !c.reachedStart && c.messages.firstOrNull()?.let { it.ts >= ts } == true } == true })
+            android.widget.Toast.makeText(context, "Could not load that far back. Showing the oldest messages loaded.", android.widget.Toast.LENGTH_LONG).show()
+        val at = itemsNow.indexOfLast { it is Item.M && it.msg.ts >= ts }.let { if (it >= 0) it else itemsNow.indexOfFirst { i -> i is Item.M } }
+        if (at >= 0) {
+            val extra = if (chat?.typing.orEmpty().isNotEmpty()) 1 else 0
+            list.scrollToItem(at + extra, -(list.layoutInfo.viewportSize.height * 2 / 3))
+            (itemsNow.getOrNull(at) as? Item.M)?.let { flashId = it.msg.id; scope.launch { delay(1800); flashId = null } }
+        }
+        store.jumpDate.value = null
+    }
     LaunchedEffect(newestId, unreadBefore) {
         if (!opened) {
             if (chat == null) return@LaunchedEffect
@@ -306,7 +326,7 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
     LaunchedEffect(roomId) {
         snapshotFlow { list.firstVisibleItemIndex > 4 }.collect { up -> groupIds.forEach { id -> store.readingOlder(id, up) } }
     }
-    DisposableEffect(roomId) { onDispose { groupIds.forEach { id -> store.readingOlder(id, false) } } }
+    DisposableEffect(roomId) { onDispose { store.jumpDate.value = null; groupIds.forEach { id -> store.readingOlder(id, false) } } }
     LaunchedEffect(roomId, chat?.reachedStart) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }.collect { (last, total) ->
             // Older messages are asked for well before the top is reached (a good screenful of items away) and keep coming while near it.
@@ -410,7 +430,7 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
                     items(items, key = { it.key }) { item ->
                         when (item) {
                             is Item.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                Text(item.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.clip(CircleShape).background(scheme.surface.dim(0.9f)).padding(horizontal = 12.dp, vertical = 5.dp))
+                                Text(item.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.clip(CircleShape).background(scheme.surface.dim(0.9f)).clickable(onClickLabel = "Jump to a date") { pickDate = true }.padding(horizontal = 12.dp, vertical = 5.dp))
                             }
                             Item.Hole -> Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 Text("Loading the messages in between…", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.clip(CircleShape).background(scheme.surface.dim(0.9f)).padding(horizontal = 12.dp, vertical = 4.dp))
@@ -453,6 +473,7 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
                 }
             }
 
+            jumpTs?.let { BannerBar("Jump to a date", "Loading back to ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it))}…") { store.jumpDate.value = null } }
             replyTo?.let { r -> BannerBar("Replying to ${chat?.nameOf(r.sender) ?: ""}", previewOf(r)) { replyTo = null } }
             editing?.let { BannerBar("Editing message", it.body) { editing = null; text = "" } }
 
@@ -594,6 +615,7 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
             Attach.FILE -> pickFile.launch("*/*")
             Attach.POLL -> pollSheet = true
             Attach.ATTENTION -> attentionSheet = true
+            Attach.SAVED -> savedSheet = true
             Attach.CONTACT -> pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
             Attach.LOCATION ->
                 if (hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) || hasPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -604,6 +626,8 @@ fun ChatScreen(roomId: String, onBack: () -> Unit, onOpen: (String) -> Unit, onI
     if (gifSheet) GifSheet(onPick = { staged.add(StagedItem(gif = it, name = "${it.title.ifBlank { "GIF" }}", mime = "image/gif")); gifSheet = false }, onSettings = { gifSheet = false; onSettings("media") }, onDismiss = { gifSheet = false })
     if (stickerSheet) StickerSheet(roomId, onPick = { store.sendSticker(sendRoom, it); stickerSheet = false }, onAdd = { pickStickerImages.launch("image/*") }, onDismiss = { stickerSheet = false })
     if (attentionSheet) AttentionSheet(onSend = { store.sendAttention(sendRoom, it); attentionSheet = false }, onPicture = { attentionSheet = false; pickAttentionPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, onDismiss = { attentionSheet = false })
+    if (savedSheet) SavedRepliesDialog(s.quickReplies, onPick = { r -> text = if (text.isBlank()) r else "${text.trimEnd()} $r"; savedSheet = false }, onSave = { v -> store.settings.update { copy(quickReplies = v) } }, onDismiss = { savedSheet = false })
+    if (pickDate) JumpDateDialog(onPick = { ts -> pickDate = false; store.jumpDate.value = roomId to ts }, onDismiss = { pickDate = false })
     if (pollSheet) PollSheet(onCreate = { q, a, max, disclosed -> store.sendPoll(sendRoom, q, a, max, disclosed); pollSheet = false }, onDismiss = { pollSheet = false })
     if (emojiForText) EmojiPickerDialog(s.recentEmoji, onPick = { e -> text += e; emojiForText = false }, onDismiss = { emojiForText = false })
 

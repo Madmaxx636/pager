@@ -1,3 +1,4 @@
+import { autoSaveAvailable, autoSaveFolder, chooseAutoSaveFolder, stopAutoSave } from "../core/autosave";
 import { FONTS, PALETTES, PALETTE_GROUPS } from "../core/palettes";
 import { LOOKS } from "../core/looks";
 import { lastProblem } from "./ErrorBoundary";
@@ -80,6 +81,7 @@ export const SETTINGS_INDEX: { page: string; title: string; where: string; keywo
   { page: "chats", title: "Link previews", where: "Pages", keywords: "url cards" },
   { page: "chats", title: "Auto-download media", where: "Pages", keywords: "photos data" },
   { page: "chats", title: "Auto-play GIFs", where: "Pages", keywords: "animated" },
+  { page: "chats", title: "Auto-download photos and videos", where: "Pages", keywords: "save folder backup pictures desktop app" },
   { page: "chats", title: "Unarchive on new message", where: "Pages", keywords: "archive returns" },
   { page: "notifications", title: "Notifications", where: "Notifications", keywords: "master alerts" },
   { page: "notifications", title: "Notify me about", where: "Notifications", keywords: "scope all dms mentions favorites" },
@@ -180,6 +182,7 @@ function Page({ page, nav }: { page: string; nav: Nav }) {
           <SwitchRow title="Link previews" hint="Your server fetches the page to build the preview" checked={s.linkPreviews} onChange={(v) => u({ linkPreviews: v })} />
           <Select title="Auto-download media" value={s.autoDownload} options={[["always", "Always"], ["never", "Never (click to load)"]]} onChange={(v) => u({ autoDownload: v })} />
           <SwitchRow title="Auto-play GIFs" checked={s.autoPlayGifs} onChange={(v) => u({ autoPlayGifs: v })} />
+          {autoSaveAvailable() && <AutoSaveRows />}
         </Group>
         <Group title="Inbox behavior">
           <SwitchRow title="Unarchive on new message" hint="Archived pages come back when someone writes (unless muted)" checked={s.unarchiveOnMessage} onChange={(v) => u({ unarchiveOnMessage: v })} />
@@ -1037,5 +1040,18 @@ function AppIconGroup() {
         ))}
       </div>
     </Group>
+  );
+}
+
+/** Auto-download into a folder (desktop app): the folder is asked for once, when you switch it on. */
+function AutoSaveRows() {
+  const [dir, setDir] = useState<string>();
+  useEffect(() => { void autoSaveFolder().then(setDir); }, []);
+  const pick = () => void chooseAutoSaveFolder().then((d) => d && setDir(d));
+  return (
+    <>
+      <SwitchRow title="Auto-download photos and videos" hint={dir ? `New ones others send are saved to ${dir}` : "Pick a folder once; new photos and videos others send are saved there"} checked={!!dir} onChange={(v) => { if (v) pick(); else { stopAutoSave(); setDir(undefined); } }} />
+      {dir && <Row title="Change folder" hint={dir} onClick={pick} chevron />}
+    </>
   );
 }

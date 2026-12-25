@@ -48,3 +48,13 @@ describe("the picture cache", () => {
     expect(released.sort()).toEqual(["blob:a", "blob:b"]); expect(c.size).toBe(0);
   });
 });
+
+describe("trimming when memory is short", () => {
+  it("lets go of the oldest first and spares what is on screen", () => {
+    const { c: cache, released, runLater } = make(100, 1);
+    cache.set("a", "ua", 10); cache.set("b", "ub", 10); cache.set("c", "uc", 10);
+    cache.trim(10, 1, (u: string) => u === "ua"); runLater();
+    expect(released).toEqual(["ub", "uc"]);
+    expect(cache.get("a")).toBe("ua");
+  });
+});

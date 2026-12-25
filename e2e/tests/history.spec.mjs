@@ -66,6 +66,7 @@ async function openApp(browser, settings) {
 const openChat = async () => { await page.locator(".chat-row", { hasText: NAME }).first().click(); await page.waitForTimeout(2000); };
 
 test.beforeAll(async () => {
+  test.setTimeout(480_000);       // (making the pictures, videos and months of messages takes minutes)
   await history({ scale: 0.14 });
   const h = JSON.parse(readFileSync(resolve(import.meta.dirname, "../.state/history.json")));
   room = h.find((c) => c.name === NAME).room;

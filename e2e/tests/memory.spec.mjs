@@ -31,13 +31,13 @@ test("a window reported hidden while you are using the app does not cut the open
   expect(await count(), "the page was cut although it was in use").toBe(before);
 });
 
-test("a page at the bottom that was left alone for ten minutes is cut to save memory", async () => {
+test("the page on screen is kept whole even when the app really was left alone in the tray", async () => {
   await page.mouse.move(500, 380); for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, 4000); await page.waitForTimeout(100); }
   await page.waitForTimeout(600);
   const before = await count();
   await later(11 * 60_000);
-  await report("hidden");
-  await expect.poll(() => count(), { timeout: 10_000 }).toBeLessThan(before - 10);       // (older messages are let go; some are read again when the page needs a screenful)
+  await report("hidden"); await page.waitForTimeout(1500);
+  expect(await count(), "the page you come back to was cut").toBe(before);     // (cutting it and reading it back again was a jump every time)
 });
 
 test("a page being read higher up is not cut even when the app really was left alone", async () => {

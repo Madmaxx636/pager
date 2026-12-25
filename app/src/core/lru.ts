@@ -6,7 +6,7 @@
 export class BlobCache {
   private items = new Map<string, { url: string; size: number }>();
   private bytes = 0;
-  constructor(private budget: number, private minKeep = 40, private release: (url: string) => void = (u) => URL.revokeObjectURL(u), private later: (fn: () => void, ms: number) => void = (fn, ms) => void setTimeout(fn, ms)) {}
+  constructor(public budget: number, public minKeep = 40, private release: (url: string) => void = (u) => URL.revokeObjectURL(u), private later: (fn: () => void, ms: number) => void = (fn, ms) => void setTimeout(fn, ms)) {}
 
   /** The address for [key], counting it as just used. */
   get(key: string): string | undefined {
@@ -22,6 +22,15 @@ export class BlobCache {
     this.items.set(key, { url, size }); this.bytes += size;
     for (const [k, it] of this.items) {
       if (this.bytes <= this.budget || this.items.size <= this.minKeep) break;
+      this.items.delete(k); this.bytes -= it.size; this.later(() => this.release(it.url), 60_000);
+    }
+  }
+
+  /** Memory is short: lets go of the oldest entries until [toBytes] (keeping at least [keep]). One that [inUse] says is still being shown or played stays. */
+  trim(toBytes: number, keep: number, inUse: (url: string) => boolean = () => false) {
+    for (const [k, it] of this.items) {
+      if (this.bytes <= toBytes || this.items.size <= keep) break;
+      if (inUse(it.url)) continue;
       this.items.delete(k); this.bytes -= it.size; this.later(() => this.release(it.url), 60_000);
     }
   }

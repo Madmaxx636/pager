@@ -26,5 +26,11 @@ contextBridge.exposeInMainWorld("pagerDesktop", {
   log: (line) => ipcRenderer.send("log", String(line).slice(0, 2000)),
   beat: () => ipcRenderer.send("beat"),
   onWindowActive: (cb) => ipcRenderer.on("window-active", (_e, on) => cb(!!on)),
+  autoSave: {
+    pick: () => ipcRenderer.invoke("save:pick"),
+    folder: () => ipcRenderer.invoke("save:folder"),
+    off: () => ipcRenderer.send("save:off"),
+    write: (name, bytes) => ipcRenderer.invoke("save:write", name, bytes),
+  },
   onOpenRoom: (cb) => ipcRenderer.on("open-room", (_e, id) => cb(id)),
 });

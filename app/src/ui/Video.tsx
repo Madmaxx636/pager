@@ -56,7 +56,7 @@ export function VideoPlayer({ msg, st, allowed, onLoad }: { msg: Msg; st: AppSet
   }
   const showVideo = !!src && (playing || (gif && wantsAuto));
   return (
-    <div className={"vid" + (gif ? " vid-gif" : "")} ref={box} style={boxStyle}>
+    <div className={"vid" + (gif ? " vid-gif" : "")} ref={box} style={boxStyle} data-holds={src}>
       {showVideo
         ? <video ref={vid} src={src} poster={poster} playsInline preload="metadata" onError={() => setFailed(true)} onEnded={() => !gif && setPlaying(false)}
             {...(gif ? { muted: true, loop: true } : { controls: true, autoPlay: true, controlsList: "nodownload" })} />

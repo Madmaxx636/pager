@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContactPage
@@ -100,6 +101,7 @@ enum class Attach(val label: String, val icon: ImageVector, val color: Color) {
     CONTACT("Contact", Icons.Rounded.ContactPage, Color(0xFF0EA5E9)),
     LOCATION("Location", Icons.Rounded.LocationOn, Color(0xFFEF4444)),
     ATTENTION("Get attention", Icons.Rounded.Notifications, Color(0xFFF43F5E)),
+    SAVED("Saved replies", Icons.Rounded.FormatQuote, Color(0xFF0D9488)),
 }
 
 @Composable

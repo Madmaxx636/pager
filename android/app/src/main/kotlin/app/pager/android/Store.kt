@@ -151,8 +151,9 @@ class Store(private val context: Context) {
     /** This account is an administrator of the server. */
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
     val matrix = MatrixApi(http)
-    val media = MediaLoader(context, http).also { it.lowData = { settings.value.lowData } }
+    val media = MediaLoader(context, http).also { it.lowData = { settings.value.lowData }; it.lowEnd = { settings.value.lowEnd } }
     val audio = AudioController(media)
+    val autoSave = AutoSave(context, scope, media)
     val transcripts = Transcripts(context, http, media)
     val settings = SettingsStore(context)
     val reminders = Reminders(context)
@@ -648,6 +649,7 @@ class Store(private val context: Context) {
     init {
         scope.launch { while (isActive) { delay(30_000); runCatching { trimPulledHistory() } } }
         watchImport()
+        autoSave.start(_chats, { settings.value }, { _session.value?.userId }, { it.name }) { AppLog.crumb("auto-download", it) }
         // Messages to one page are encrypted one after another. The first message in a page is slow (it has to share keys), and a quick
         // second one used to overtake it, so they arrived in the wrong order.
         val sendLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
@@ -1219,9 +1221,22 @@ class Store(private val context: Context) {
 
     /** Drops the history pulled in by scrolling up once it has been left alone for a while, keeping only the newest messages. */
     fun trimPulledHistory(now: Long = System.currentTimeMillis()) {
+        // The page on screen is left alone (cutting its oldest message on every round moved it under you), and others are cut only once they are 20 over.
         for (c in _chats.value.values) {
-            if (c.messages.size <= keepMessages() || c.id in deepNow || now - (deepAt[c.id] ?: 0L) < poolClearMs(c.messages.size)) continue
+            if (c.messages.size < keepMessages() + 20 || isOpenRoom(c.id) || c.id in deepNow || now - (deepAt[c.id] ?: 0L) < poolClearMs(c.messages.size)) continue
             update(c.id) { sliceNewest(it, keepMessages()) }
+        }
+    }
+
+    /** Android asked for memory back: drop ready pictures, and when it is pressing, cut the pages you are not looking at to their newest messages. */
+    fun trimMemory(level: Int) {
+        media.trimMemory(level)
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && level != android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) return
+        synchronized(previews) { previews.clear() }
+        for (c in _chats.value.values) {
+            if (c.messages.size <= 40 || isOpenRoom(c.id) || c.id in deepNow) continue
+            update(c.id) { sliceNewest(it, 40) }
+            deepAt.remove(c.id)
         }
     }
 
@@ -1602,18 +1617,29 @@ class Store(private val context: Context) {
         onProgress(ids.size, ids.size)
     }
 
-    /** Loads every older message of a page onto this phone (as far back as the server has them). Returns true when the start was reached. */
-    suspend fun loadWholeHistory(roomId: String, onProgress: (Int) -> Unit = {}): Boolean {
+    /** A page asked to show the messages from one day (the day labels and Page info): the page's screen picks this up, loads that far back and scrolls there. */
+    val jumpDate = MutableStateFlow<Pair<String, Long>?>(null)
+
+    /**
+     * Loads older messages of a page onto this phone, as far back as the server has them, or (with [until]) just far enough to reach that moment.
+     * Returns true when the start was reached.
+     */
+    suspend fun loadWholeHistory(roomId: String, until: Long? = null, onProgress: (Int) -> Unit = {}): Boolean {
         repeat(600) {
             val chat = _chats.value[roomId] ?: return false
             if (chat.reachedStart) return true
-            val token = chat.prevBatch ?: since ?: return false
+            if (until != null && chat.messages.firstOrNull()?.let { it.ts < until } == true) return false
+            // (A page cut back to save memory has no token: reading carries on from its oldest message, not from "now".)
+            val token = resumeToken(chat) ?: return false
+            val askedPrev = chat.prevBatch; val askedFirst = chat.messages.firstOrNull()?.id
+            var dropped = false
             try {
-                val (rawEvents, end, state) = matrix.messages(roomId, token)
+                val (rawEvents, end, state) = matrix.messages(roomId, token, 200)
                 val events = decryptEvents(roomId, rawEvents)
-                update(roomId) { SyncReducer.applyHistory(it, events, end, state, _session.value?.userId ?: "") }
+                update(roomId) { if (SyncReducer.historyFits(it, askedPrev, askedFirst)) SyncReducer.applyHistory(it, events, end, state, _session.value?.userId ?: "") else { dropped = true; it } }
             } catch (c: CancellationException) { throw c } catch (_: Exception) { return false }
             val now = _chats.value[roomId]; onProgress(now?.messages?.size ?: 0)
+            if (dropped) return@repeat // the page changed while we waited: ask again from where it is now
             if (now != null && (now.prevBatch ?: since) == token) return now.reachedStart
         }
         return _chats.value[roomId]?.reachedStart == true
@@ -1750,6 +1776,7 @@ class Store(private val context: Context) {
         since = null
         cacheFile.delete()
         media.clear()
+        autoSave.turnOff()      // (another account must not fill this one's folder)
         _chats.value = emptyMap()
         _muted.value = emptySet()
         _bridges.value = emptyList()

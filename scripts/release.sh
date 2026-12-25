@@ -21,8 +21,8 @@ V="${1:?Usage: $0 [--publish-only] <version like 0.4.1> \"notes\"}"; NOTES="${2:
 [ -f "$HOME/.config/pager/release.env" ] && . "$HOME/.config/pager/release.env"
 SERVER="${SERVER:-}"; SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"; REMOTE_DIR="${REMOTE_DIR:-pager/server/updates}"
 # SERVER is optional now: GitHub is where the apps look first, and your server is added when it can be reached.
-# Electron 44 no longer has a 32-bit Windows build, so the 32-bit installer uses the newest version that does (43.8.3, a major that still gets security fixes). Move this when 43 is retired.
-ELECTRON32="${ELECTRON32:-43.8.3}"
+# Electron 44 no longer has a 32-bit Windows build, so the 32-bit installer uses the newest version that does (43.10.1, a major that still gets security fixes). Move this when 43 is retired.
+ELECTRON32="${ELECTRON32:-43.10.1}"
 KEY="$HOME/.config/pager/update-signing.pem"
 [ -f "$KEY" ] || { echo "No release key at $KEY" >&2; exit 1; }
 grep -qF "## $V" CHANGELOG.md 2>/dev/null || { echo "Add an entry for $V to CHANGELOG.md first (what changed, in plain words): it goes into the GitHub release too." >&2; exit 1; }

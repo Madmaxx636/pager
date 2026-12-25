@@ -32,3 +32,11 @@ export function isEmojiOnly(text: string, max = 3): boolean {
   }
   return count >= 1 && count <= max;
 }
+
+/** The start of the day picked in a date field ("2026-03-09"), in this device's time zone; undefined for anything else. */
+export function dayStart(value: string): number | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); if (!m) return undefined;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+}
+/** The saved replies as a list: "|" or new lines between them, empties and repeats dropped. */
+export const savedReplies = (value: string): string[] => [...new Set(value.split(/[|\n]/).map((x) => x.trim()).filter(Boolean))];

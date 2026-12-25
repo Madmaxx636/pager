@@ -1,12 +1,11 @@
 import type { ChatState } from "./types";
 import { isPhone, stripTag } from "./names";
 
-/** A way to start a call with this person outside Pager: opens the other app, or the phone's dialler. */
+/** A way to start a call with this person: the phone's own dialler. */
 export type CallOption = { id: string; label: string; url: string };
 
 /** A bridge puts the number of a person in the id it gives them: @whatsapp_15551234567:server. (Signal and others use ids that hold no number.) */
 const GHOST_NUMBER = /^@(?:whatsapp|gmessages|gvoice|googlevoice|sms)_\+?(\d{7,15})(?::|$)/;
-const GHOST_MESSENGER = /^@(?:messenger|facebook|meta)_(\d{5,20})(?::|$)/;
 
 /** "+1 (555) 123-4567" -> "+15551234567". A number written without a country code and shorter than 11 digits is kept as it is (a dialler can use it, WhatsApp and Signal cannot). */
 export function normalizeNumber(raw: string): string {
@@ -34,27 +33,13 @@ export function numbersFor(c: Who, me: string, contacts: [string, string][] = []
   }
   return out;
 }
-/** The first of them (see numbersFor). */
-export const numberFor = (c: Who, me: string, contacts: [string, string][] = []): string => numbersFor(c, me, contacts)[0] ?? "";
-
-/** The Messenger id of the other person, when the bridge gave it in their id. */
-export const messengerId = (c: Who, me: string): string => { for (const u of others(c, me)) { const m = GHOST_MESSENGER.exec(u); if (m) return m[1]; } return ""; };
-
 /**
- * What can be offered for a one-to-one chat. None of these calls go through Pager: the network's own app (or the phone) makes the call, because bridges
- * carry messages, not calls. WhatsApp and Signal links open the conversation, where the call button is one tap away.
- * [canDial] is true on a phone, where a tel: link opens the dialler.
+ * The calls Pager can offer for a one-to-one chat: an ordinary phone call, on a device that can dial. Bridges carry messages, not calls, so Pager cannot place
+ * a WhatsApp, Signal or Messenger call, and the links that only opened those apps are gone.
  */
 export function callOptions(c: Who & { isGroup?: boolean }, me: string, contacts: [string, string][], canDial: boolean): CallOption[] {
-  if (c.isGroup || c.network === "matrix") return [];
-  const numbers = numbersFor(c, me, contacts), number = numbers[0] ?? "";
-  const international = number.startsWith("+");
-  const out: CallOption[] = [];
-  if (c.network === "whatsapp" && international) out.push({ id: "whatsapp", label: "Open in WhatsApp (then tap the call button)", url: `https://wa.me/${number.slice(1)}` });
-  if (c.network === "signal" && international) out.push({ id: "signal", label: "Open in Signal (then tap the call button)", url: `https://signal.me/#p/${number}` });
-  if (c.network === "messenger") { const id = messengerId(c, me); if (id) out.push({ id: "messenger", label: "Open in Messenger (then tap the call button)", url: `https://www.messenger.com/t/${id}` }); }
-  if (canDial) for (const n of numbers) out.push({ id: `phone-${n}`, label: `Call ${n} with your phone`, url: `tel:${n}` });
-  return out;
+  if (!canDial || c.isGroup || c.network === "matrix") return [];
+  return numbersFor(c, me, contacts).map((n) => ({ id: `phone-${n}`, label: `Call ${n}`, url: `tel:${n}` }));
 }
 
 /** One list for a person who has several chats (a merged page): what each of them offers, without repeats. */

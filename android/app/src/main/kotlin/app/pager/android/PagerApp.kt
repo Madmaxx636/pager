@@ -39,6 +39,11 @@ class PagerApp : Application() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::store.isInitialized) runCatching { store.trimMemory(level) }
+    }
+
     companion object {
         const val CHANNEL_MESSAGES = Notifier.CH_ALL
         const val CHANNEL_SYNC = Notifier.CH_SYNC

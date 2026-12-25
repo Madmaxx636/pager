@@ -34,7 +34,7 @@ Both clients share the same sync engine design (the web one is a port of the And
   (Android); Minimal or Pro list style; archived chats return on a new message; muted and low-priority chats still notify for @mentions and
   replies; bridge-health banner when a login needs attention; Ctrl/Cmd+K command bar with searchable settings (web/desktop).
 - **Conversation:** replies, edits, delete, **reactions with a full emoji picker and customizable quick reactions**, who-reacted, forward, copy,
-  star, @mentions, read ticks, typing indicators, "new messages" divider, date separators, infinite history, link previews,
+  star, @mentions, jump to a date, your own saved replies, auto-download of photos and videos to a folder (phone and desktop), read ticks, typing indicators, "new messages" divider, date separators, infinite history, link previews,
   photos/video/files (videos play in the chat, GIF-style clips loop by themselves), **voice messages**, location, **polls**, **GIF search** (your own GIPHY or KLIPY key; Tenor shut its API down), several GIFs per message, **stickers** (your pack, room packs),
   **contact cards**, formatted text (markdown out, HTML in), large emoji, search with photo/video/link/file filters, scheduled send
   (Synapse delayed events). The + menu offers Photos, Camera, GIF, Stickers, Emoji, File, Poll, Contact and Location.

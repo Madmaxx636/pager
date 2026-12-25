@@ -1,6 +1,6 @@
 // Pager desktop shell: loads the bundled web client in a window, adds a tray icon, native notifications,
 // an unread badge, close-to-tray and launch-at-login. Everything else is the shared web app.
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, session, nativeImage, globalShortcut, screen, powerMonitor } = require("electron");
+const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell, session, nativeImage, globalShortcut, screen, powerMonitor, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -8,6 +8,7 @@ const { readSystemTheme, watchSystemTheme } = require("./system-theme.js");
 const { checkForUpdates } = require("./updater.js");
 const { startBounds } = require("./windowstate.js");
 const { memoryLevel } = require("./memorylevel.js");
+const { saveInto } = require("./savefile.js");
 
 app.commandLine.appendSwitch("ozone-platform-hint", "auto"); // native Wayland when available
 
@@ -368,6 +369,18 @@ if (!app.requestSingleInstanceLock()) {
     if (!p || typeof p !== "object") return;
     for (const k of ["closeToTray", "startMinimized", "smoothGraphics", "lowEnd"]) if (typeof p[k] === "boolean") prefs[k] = p[k];
     savePrefs();
+  });
+  // Auto-download: the page asks for a folder once; files are only ever written into the folder picked here, under a cleaned-up name.
+  ipcMain.handle("save:pick", async () => {
+    const r = await dialog.showOpenDialog(win, { title: "Save photos and videos to", defaultPath: prefs.saveDir || app.getPath("pictures"), properties: ["openDirectory", "createDirectory"] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    prefs.saveDir = r.filePaths[0]; savePrefs(); return prefs.saveDir;
+  });
+  ipcMain.handle("save:folder", () => prefs.saveDir ?? null);
+  ipcMain.on("save:off", () => { delete prefs.saveDir; savePrefs(); });
+  ipcMain.handle("save:write", async (_e, name, bytes) => {
+    if (!prefs.saveDir || typeof name !== "string" || !(bytes instanceof Uint8Array)) throw new Error("auto-download is off");
+    await saveInto(prefs.saveDir, name, bytes);
   });
   ipcMain.on("zoom", (_e, z) => { if (win && typeof z === "number" && z >= 0.5 && z <= 3) win.webContents.setZoomFactor(z); });
 }

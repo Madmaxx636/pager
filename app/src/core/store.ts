@@ -658,6 +658,7 @@ async function signOutLocal() {
   syncAbort?.abort();
   window.clearInterval(retryTimer); e2ee?.close(); e2ee = undefined; waiting.clear(); memberCache.clear();
   localStorage.removeItem(SESSION_KEY);
+  try { localStorage.removeItem("pager.autosave"); } catch { /* ignore */ } window.pagerDesktop?.autoSave?.off();   // (another account must not fill this one's folder)
   try { localStorage.removeItem("pager.identity2"); } catch { /* ignore */ }
   await dbClearCache();
   http.token = ""; since = undefined;
@@ -980,7 +981,10 @@ export function searchLocal(term: string, roomId: string | undefined, kind: stri
 }
 
 const previews = new Map<string, Promise<LinkPreview | undefined>>();
-export const preview = (u: string) => { if (!previews.has(u)) previews.set(u, matrix.previewUrl(u).catch(() => undefined)); return previews.get(u)!; };
+export const preview = (u: string) => {
+  if (!previews.has(u)) { previews.set(u, matrix.previewUrl(u).catch(() => undefined)); if (previews.size > 200) previews.delete(previews.keys().next().value!); }
+  return previews.get(u)!;
+};
 
 // ---- History & chat management ---------------------------------------------------------------
 
@@ -1022,6 +1026,9 @@ function openIds(): Set<string> {
 const KEEP_IDLE = 40, KEEP_TIGHT = 20;
 export function squeezeMemory(level: MemoryLevel) {
   if (level === "ok") return;
+  // Pictures not on the page go first: they cost the most and are the cheapest to get back.
+  if (level === "high") blobCache.trim(6 * 1024 * 1024, 16, onPage);
+  else { blobCache.trim(2 * 1024 * 1024, 6, onPage); previews.clear(); }
   // "Hidden" is the shell's report that the window went to the tray or was minimised. A page you used in the last ten minutes is never cut for it: the report can be wrong
   // (a covered window on Wayland used to be called hidden every 20 seconds, which cut the open page to 20 messages over and over, and each cut was a jump).
   if (level === "hidden" && usedAgoMs() < 10 * 60_000) return;
@@ -1192,15 +1199,19 @@ export async function loadEveryHistory(onProgress: (done: number, total: number)
   onProgress(ids.length, ids.length);
 }
 
-/** Loads every older message of a page onto this device (as far back as the server has them). Resolves true when the start was reached. */
-export async function loadWholeHistory(roomId: string, onProgress?: (loaded: number) => void, signal?: AbortSignal): Promise<boolean> {
+/**
+ * Loads older messages of a page onto this device, as far back as the server has them, or (with [until]) just far enough to reach that moment.
+ * Resolves true when the start was reached.
+ */
+export async function loadWholeHistory(roomId: string, onProgress?: (loaded: number) => void, signal?: AbortSignal, until?: number): Promise<boolean> {
   for (let i = 0; i < 600 && !signal?.aborted; i++) {
     const c = state.chats[roomId]; if (!c || c.reachedStart) break;
-    const token = c.prevBatch ?? since; if (!token) break;
+    if (until !== undefined && c.messages.length && c.messages[0].ts < until) break;
+    const token = await resumeToken(c); if (!token) break;      // (a page cut back to save memory carries on from its oldest message, not from "now")
     const asked = { prev: c.prevBatch, first: c.messages[0]?.id };
     let dropped = false;
     try {
-      const { chunk, end, state: st } = await matrix.messages(roomId, token);
+      const { chunk, end, state: st } = await matrix.messages(roomId, token, 200);
       const clear = await decryptEvents(roomId, chunk);
       patchChat(roomId, (x) => { if (!historyFits(x, asked)) { dropped = true; return x; } return applyHistory(x, clear, end, st ?? [], state.session?.userId ?? ""); });
     } catch { break; }
@@ -1324,6 +1335,9 @@ export function setLinks(next: Links) {
 
 // Only about 40 MB of downloaded pictures stay in memory; older ones are let go and fetched again if needed (see lru.ts).
 const blobCache = new BlobCache(12 * 1024 * 1024);
+/** Low-end mode keeps half as many pictures ready. */
+function sizeBlobCache() { const low = getSettings().lowEnd; blobCache.budget = (low ? 6 : 12) * 1024 * 1024; blobCache.minKeep = low ? 20 : 40; }
+const onPage = (u: string) => typeof document !== "undefined" && !!document.querySelector(`[src="${u}"], [poster="${u}"], [data-holds="${u}"]`);
 // Pictures wait on disk (the browser's Cache Storage) instead, and are cleared after a few hours, so they do not sit in memory.
 const DISK_NAME = "pager-media", DISK_HOURS = 6;
 const diskKey = (key: string) => `https://media.pager.invalid/${encodeURIComponent(key)}`;
@@ -1341,6 +1355,16 @@ async function diskSweep(all = false) {
 }
 void diskSweep(); window.setInterval(() => void diskSweep(), 30 * 60_000);
 const inflight = new Map<string, Promise<string | undefined>>();
+/** A whole file, fetched (and unlocked) without keeping it in memory or on disk: for saving it somewhere. */
+export async function mediaBytes(mxc: string): Promise<Blob> {
+  const m = /^mxc:\/\/([^/]+)\/(.+)$/.exec(mxc); if (!m) throw new Error("no address");
+  const secret = encryptedInfo(mxc);
+  const r = await fetch(url(`/_matrix/client/v1/media/download/${m[1]}/${m[2]}`), { headers: { authorization: `Bearer ${http.token}` } });
+  if (!r.ok) throw new Error(`the server answered ${r.status}`);
+  return secret ? new Blob([await decryptAttachment(await r.arrayBuffer(), secret)], { type: secret.mime ?? "application/octet-stream" }) : r.blob();
+}
+/** Calls [fn] whenever anything in the app's state changes. */
+export const subscribe = (fn: () => void) => { listeners.add(fn); return () => void listeners.delete(fn); };
 /** Already-downloaded media, available synchronously (avoids flashing placeholders). */
 export const cachedMedia = (mxc: string, thumb = 0) => blobCache.get(`${mxc}|${thumb}`);
 export function mediaUrl(mxc: string, thumb = 0): Promise<string | undefined> {
@@ -1348,6 +1372,7 @@ export function mediaUrl(mxc: string, thumb = 0): Promise<string | undefined> {
   if (thumb > 0 && getSettings().lowData) thumb = Math.max(48, Math.round(thumb / 2));
   const key = `${mxc}|${thumb}`;
   const hit = blobCache.get(key); if (hit) return Promise.resolve(hit);
+  sizeBlobCache();
   if (inflight.has(key)) return inflight.get(key)!;
   const m = /^mxc:\/\/([^/]+)\/(.+)$/.exec(mxc);
   if (!m) return Promise.resolve(undefined);
@@ -1376,6 +1401,8 @@ declare global {
       setBadge(n: number, png?: string): void;
       getAutostart(): Promise<boolean>; setAutostart(on: boolean): void; setPrefs(p: { closeToTray?: boolean; startMinimized?: boolean; smoothGraphics?: boolean; lowEnd?: boolean }): void; setZoom(z: number): void;
       onOpenRoom(cb: (roomId: string) => void): void;
+      /** Auto-download: the shell keeps the folder the user picked and writes only into it. */
+      autoSave?: { pick(): Promise<string | null>; folder(): Promise<string | null>; off(): void; write(name: string, bytes: Uint8Array): Promise<void> };
       onWindowActive?(cb: (active: boolean) => void): void;
       repaint?(): void;
       log?(line: string): void;

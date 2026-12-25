@@ -15,8 +15,9 @@ import java.io.File
 
 /** Loads Matrix media with auth, downsampled and cached in memory. Files are cached on disk. */
 class MediaLoader(private val context: Context, private val http: Http) {
-    // Pictures kept ready: an eighth of the app's memory, never more than 24 MB.
-    private val bitmaps = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).toInt().coerceIn(8 shl 20, 24 shl 20)) {
+    // Pictures kept ready: an eighth of the app's memory, never more than 24 MB (half that in Low-end mode).
+    private val bitmapBudget = (Runtime.getRuntime().maxMemory() / 8).toInt().coerceIn(8 shl 20, 24 shl 20)
+    private val bitmaps = object : LruCache<String, Bitmap>(bitmapBudget) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val dir = File(context.cacheDir, "media").apply { mkdirs() }
@@ -48,10 +49,25 @@ class MediaLoader(private val context: Context, private val http: Http) {
     /** [thumb] > 0 requests a server-side thumbnail of that many pixels (fast and small); 0 loads the original. */
     /** Set by the app: true in low data mode, when pictures are fetched at about half size. */
     @Volatile var lowData: () -> Boolean = { false }
+    /** True in Low-end mode: fewer pictures kept ready, and photos decoded with half the memory per pixel. */
+    @Volatile var lowEnd: () -> Boolean = { false }
+
+    /** Android asked for memory back (see [android.content.ComponentCallbacks2]). */
+    fun trimMemory(level: Int) {
+        val size = bitmaps.maxSize()
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> bitmaps.evictAll()
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> bitmaps.trimToSize(size / 4)
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> bitmaps.trimToSize(size / 2)
+        }
+    }
 
     suspend fun bitmap(mxc: String, thumbWanted: Int): Bitmap? {
         val thumb = if (thumbWanted > 0 && lowData()) maxOf(48, thumbWanted / 2) else thumbWanted
         val key = "$mxc|$thumb"
+        val small = lowEnd()
+        val budget = if (small) bitmapBudget / 2 else bitmapBudget
+        if (bitmaps.maxSize() != budget) bitmaps.resize(budget)
         bitmaps.get(key)?.let { return it }
         val file = fetch(mxc, thumb) ?: return null
         return withContext(Dispatchers.Default) {
@@ -60,7 +76,8 @@ class MediaLoader(private val context: Context, private val http: Http) {
             val target = if (thumb > 0) thumb else 2048
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
-            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            // (A JPEG has no see-through parts, so two bytes a pixel is enough on a low-end phone.)
+            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample; if (small && bounds.outMimeType == "image/jpeg") inPreferredConfig = Bitmap.Config.RGB_565 })
         }?.also { bitmaps.put(key, it) }
     }
 

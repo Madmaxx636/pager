@@ -7,7 +7,7 @@ import type { Gif } from "../core/gifs";
 import { setInfoPanelOpen } from "../core/layout";
 import {
   AlarmClock, ArrowLeft, Bell, BellOff, Check, ChevronDown, ChevronLeft, Clock, ChevronRight, Copy, Download, FileText, Forward, Info, Link2, LogOut, Mic, Pencil, Pin, Plus,
-  Reply, ExternalLink, Lock, Share2, Search, Send, Smile, Hourglass, Star, Tag, Trash2, X, Code2, Video, Phone,
+  CalendarDays, Reply, ExternalLink, Lock, Share2, Search, Send, Smile, Hourglass, Star, Tag, Trash2, X, Code2, Video, Phone,
 } from "lucide-react";
 import { crumb, recordIncident } from "../core/applog";
 import { ChatState, Msg, STATUS_FAILED, STATUS_SENT, displayName, isArchived, isGroup, isLowPriority, isPinned, labelsOf, nameOf, peopleCount, previewOf, readersOf, isBridgeBot, isBotRoom, realPeople } from "../core/types";
@@ -24,7 +24,8 @@ import { SOUNDS, playSound } from "../core/sounds";
 import { Avatar, GroupAvatar, EmojiPicker, TypingDots, IconButton, Modal, Select, SheetItem, Switch, WhenModal, humanSize, useEscape, useMxc } from "./common";
 import { MessageRow } from "./Message";
 import { Effects } from "./Effects";
-import { AttachKind, AttachMenu, AttentionModal, ContactModal, GifModal, PollModal, StickerModal } from "./Attach";
+import { AttachKind, AttachMenu, AttentionModal, ContactModal, GifModal, PollModal, SavedRepliesModal, StickerModal } from "./Attach";
+import { dayStart } from "../core/format";
 import { firstUrl } from "./rich";
 import type { Nav } from "./Sidebar";
 
@@ -93,6 +94,13 @@ export function Chat({ roomId, onBack, nav, onForward }: { roomId: string; onBac
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);   // enters minus leaves: a drag over a child fires a leave on the section, which must not hide the hint
   const [confirmDel, setConfirmDel] = useState<Msg>();
+  // Jump to a date: older messages are loaded back to that day, then the page scrolls to the first message from it.
+  const [pickDate, setPickDate] = useState(false);
+  const [dateValue, setDateValue] = useState("");
+  const [going, setGoing] = useState<{ ts: number; loaded: boolean }>();
+  const [shortOfDate, setShortOfDate] = useState(false);
+  const dateAbort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => { dateAbort.current?.abort(); setGoing(undefined); setPickDate(false); setShortOfDate(false); }, [roomId]);
 
   const messages = chat?.messages ?? [];
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
@@ -289,6 +297,23 @@ export function Chat({ roomId, onBack, nav, onForward }: { roomId: string; onBac
   const [showJump, setShowJump] = useState(false);
   useEffect(() => { const el = scroller.current; if (!el) return; const f = () => setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 400); el.addEventListener("scroll", f); return () => el.removeEventListener("scroll", f); }, [roomId]);
 
+  const goToDate = async (ts: number) => {
+    setPickDate(false); dateAbort.current?.abort();
+    const abort = new AbortController(); dateAbort.current = abort;
+    stick.current = false; setShortOfDate(false); setGoing({ ts, loaded: false });
+    for (const id of groupIds) await loadWholeHistory(id, undefined, abort.signal, ts);
+    if (abort.signal.aborted) return;
+    // (The server stopped answering part way: say so rather than showing some other day as if it were the one asked for.)
+    setShortOfDate(groupIds.some((id) => { const c = getState().chats[id]; return !!c && !c.reachedStart && !!c.messages.length && c.messages[0].ts >= ts; }));
+    setGoing({ ts, loaded: true });
+  };
+  useEffect(() => {
+    if (!going?.loaded) return;
+    const target = messages.find((m) => m.ts >= going.ts) ?? messages[messages.length - 1];
+    const el = target && scroller.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(target.id)}"]`);
+    if (el) { touched(); stick.current = false; el.scrollIntoView({ block: "start" }); el.classList.add("flash"); window.setTimeout(() => el.classList.remove("flash"), 1800); remember(); }
+    setGoing(undefined);
+  }, [going, messages, remember]);
   // Tapping the quote on a reply takes you to the message it answers, loading older messages first if it is further back.
   const jumpTo = useCallback(async (id: string) => {
     for (let i = 0; i < 14; i++) {
@@ -350,7 +375,7 @@ export function Chat({ roomId, onBack, nav, onForward }: { roomId: string; onBac
 
         <LinkedBar chat={chat} nav={nav} roomId={roomId} merged={!!merged} />
         <div className={"timeline wp-" + st.wallpaper} ref={scroller} onScroll={onScroll} onMouseMove={rowHover} onMouseLeave={rowLeave} onWheel={touched} onTouchStart={touched} onTouchMove={touched} onPointerDown={touched} onPointerMove={(e) => { if (e.buttons) touched(); }} onKeyDown={touched}>
-          {items.map((it) => it.kind === "day" ? <div key={it.key} className="day"><span>{it.label}</span></div>
+          {items.map((it) => it.kind === "day" ? <div key={it.key} className="day"><button type="button" title="Jump to a date" onClick={() => setPickDate(true)}>{it.label}</button></div>
             : it.kind === "hole" ? <div key={it.key} className="hole-row" role="status"><span>Loading the messages in between…</span></div>
             : it.kind === "unread" ? <div key={it.key} id="unread-divider" className="unread-divider"><span>New messages</span></div>
             : <MessageRow key={it.key} chat={chat} msg={it.msg} first={it.first} last={it.last} group={group} mine={it.msg.sender === user} read={it.index <= readIndex} delivered={it.index <= deliveredIndex} latestMine={it.msg.id === latestMine} reply={it.msg.replyTo ? byId.get(it.msg.replyTo) : undefined}
@@ -358,6 +383,14 @@ export function Chat({ roomId, onBack, nav, onForward }: { roomId: string; onBac
                 onReact={(key) => react(roomId, it.msg.id, key)} onReply={() => { setReplyTo(it.msg); setEditing(undefined); }}
                 onVote={(ids) => votePoll(roomId, it.msg.id, ids)} onEndPoll={() => endPoll(roomId, it.msg.id)} onJump={jumpTo} />)}
         </div>
+        {going && <div className="date-going" role="status"><span>Loading back to {new Date(going.ts).toLocaleDateString()}…</span><button className="link" onClick={() => { dateAbort.current?.abort(); setGoing(undefined); }}>Stop</button></div>}
+        {shortOfDate && <div className="date-going" role="status"><span>Could not load that far back. Showing the oldest messages loaded.</span><button className="link" onClick={() => setShortOfDate(false)}>OK</button></div>}
+        {pickDate && <Modal title="Jump to a date" onClose={() => setPickDate(false)}>
+          <div className="stack">
+            <label>Date<input type="date" max={new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)} value={dateValue} onChange={(e) => setDateValue(e.target.value)} /></label>
+            <button className="primary" disabled={dayStart(dateValue) === undefined} onClick={() => void goToDate(dayStart(dateValue)!)}>Jump</button>
+          </div>
+        </Modal>}
         {showJump && <button className="jump" onClick={() => { stick.current = true; touched(); scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: st.reduceMotion ? "auto" : "smooth" }); }} aria-label="Jump to latest"><ChevronDown size={20} /></button>}
 
         {merged && <ViaPick ids={groupIds} current={sendRoom} onPick={setVia} />}
@@ -365,7 +398,7 @@ export function Chat({ roomId, onBack, nav, onForward }: { roomId: string; onBac
         {dragging && <div className="drop-hint">Drop to add to your message</div>}
       </div>
 
-      {infoOpen && <InfoPanel chat={chat} nav={nav} onClose={() => setInfoOpen(false)} onViewImage={setViewer} />}
+      {infoOpen && <InfoPanel chat={chat} nav={nav} onClose={() => setInfoOpen(false)} onViewImage={setViewer} onJumpDate={() => setPickDate(true)} />}
 
       {menu && (
         <div className="ctx-backdrop" onClick={() => setMenu(undefined)} onContextMenu={(e) => { e.preventDefault(); setMenu(undefined); }}>
@@ -644,6 +677,7 @@ function Composer({ roomId, sendTo, chat, replyTo, editing, st, group, nav, onCl
       {emoji && <EmojiPicker recent={st.recentEmoji} onPick={(e) => { setText(text + e); setEmoji(false); ta.current?.focus(); }} onClose={() => setEmoji(false)} />}
       {sheet === "gif" && <GifModal onPick={(g) => { void gifFile(g).then((f) => onFiles([f], false, g)).catch((e) => setError(e.message)); }} onSettings={() => { setSheet(undefined); nav("settings/media"); }} onClose={() => setSheet(undefined)} />}
       {sheet === "stickers" && <StickerModal roomId={roomId} onPick={(s) => { sendSticker(target, s); setSheet(undefined); }} onClose={() => setSheet(undefined)} />}
+      {sheet === "saved" && <SavedRepliesModal onPick={(r) => { setText((t) => (t.trim() ? `${t.trimEnd()} ${r}` : r)); setSheet(undefined); ta.current?.focus(); }} onClose={() => setSheet(undefined)} />}
       {sheet === "attention" && <AttentionModal onSend={(k) => { sendAttention(target, k); setSheet(undefined); }} onPicture={() => { setSheet(undefined); attnPic.current?.click(); }} onClose={() => setSheet(undefined)} />}
       <input ref={attnPic} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) sendFile(target, f, f.name, { attention: "image", caption: "🔔 Look at this!" }); e.target.value = ""; }} />
       {sheet === "poll" && <PollModal onCreate={(q, a, max, disclosed) => { sendPoll(target, q, a, max, disclosed); setSheet(undefined); }} onClose={() => setSheet(undefined)} />}
@@ -683,7 +717,7 @@ function ImageViewer({ images, startId, chat, onClose }: { images: Msg[]; startI
 
 // ---- Info drawer ----------------------------------------------------------------------------------------
 
-function InfoPanel({ chat, nav, onClose, onViewImage }: { chat: ChatState; nav: Nav; onClose: () => void; onViewImage: (id: string) => void }) {
+function InfoPanel({ chat, nav, onClose, onViewImage, onJumpDate }: { chat: ChatState; nav: Nav; onClose: () => void; onViewImage: (id: string) => void; onJumpDate?: () => void }) {
   const user = me();
   const dsk = true;
   const muted = useStore((s) => s.muted.includes(chat.id));
@@ -733,6 +767,7 @@ function InfoPanel({ chat, nav, onClose, onViewImage }: { chat: ChatState; nav: 
         {!chat.encrypted && <SheetItem icon={Lock} label="Turn on encryption" hint="Messages from now on are end-to-end encrypted" onClick={() => setEncDlg(true)} />}
         {chat.encrypted && <SheetItem icon={Lock} label="Encrypted" hint="End-to-end encrypted. This can't be turned off" onClick={() => {}} />}
         <SheetItem icon={Bell} label="Notifications" hint={notifSummary(chatNotifPrefs(chat.id))} onClick={() => setNotifDlg(true)} />
+        {onJumpDate && <SheetItem icon={CalendarDays} label="Jump to a date" hint="Go back to the messages from one day" onClick={() => { onClose(); onJumpDate(); }} />}
         <SheetItem icon={Hourglass} label="Snooze…" hint="Hide this page and bring it back later" onClick={() => setWhen("snooze")} />
         <div className="tabs flat">{(["photos", "links", "files"] as const).map((t) => <button key={t} className={"tab" + (tab === t ? " on" : "")} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)} {t === "photos" ? photos.length : t === "links" ? links.length : files.length}</button>)}</div>
         {tab === "photos" && (photos.length ? <div className="photo-grid">{photos.slice(0, 60).map((m) => <Thumb key={m.id} mxc={m.mxc!} onClick={() => onViewImage(m.id)} />)}</div> : <p className="muted pad">No photos loaded yet. Scroll up in the page to load more.</p>)}
@@ -839,14 +874,14 @@ function LinkControls({ chat }: { chat: ChatState }) {
 }
 
 /** Desktop header: the picture(s), the name with a small arrow that opens the network switcher, and just "Encrypted" underneath. */
-/** Start a call with this person in the app that has their number: Pager opens it for you (a bridge carries messages, not calls). Only for one-to-one chats where a way is known. */
+/** An ordinary phone call to this person, on a device that can dial and when their number is known. */
 function CallButton({ chats }: { chats: ChatState[] }) {
   const [open, setOpen] = useState(false);
   const canDial = !window.pagerDesktop && /Android|iPhone|iPad/i.test(navigator.userAgent);
   // From every chat of this person (a merged page has several), and with the contacts as they are now: which of them is open must not decide whether the button shows.
   const opts = callOptionsFor(chats.map((c) => ({ ...c, isGroup: isGroup(c) })), me(), ownContacts(), canDial);
   if (!opts.length) return null;
-  const launch = (o: CallOption) => { setOpen(false); if (o.url.startsWith("tel:")) window.location.href = o.url; else window.open(o.url, "_blank", "noopener,noreferrer"); };
+  const launch = (o: CallOption) => { setOpen(false); window.location.href = o.url; };
   return (
     <div className="menu-wrap">
       <IconButton icon={Phone} label="Call" onClick={() => (opts.length === 1 ? launch(opts[0]) : setOpen(!open))} active={open} />

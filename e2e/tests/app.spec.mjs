@@ -30,16 +30,14 @@ test("a chat opens with its messages, your own on the other side, and a reaction
   await snap(page, "02-chat");
 });
 
-test("the call button on a WhatsApp chat opens WhatsApp on that person's number", async () => {
+test("a computer shows no call button: a call is an ordinary phone call", async () => {
   await openChat(page, "Sam Carter");
-  const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Call" }).click();
-  expect((await popup).url()).toContain("wa.me/15551234567");
+  await expect(page.getByRole("button", { name: "Call", exact: true })).toHaveCount(0);
 });
 
 test("a group chat has no call button", async () => {
   await openChat(page, "Weekend plans");
-  await expect(page.getByRole("button", { name: "Call" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Call", exact: true })).toHaveCount(0);
 });
 
 test("a message you type is sent and shows in the chat", async () => {

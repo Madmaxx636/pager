@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, EyeOff, BarChart3, ContactRound, File as FileIcon, Image as ImageIcon, MapPin, Plus, Smile, Sticker as StickerIcon, X, Camera } from "lucide-react";
+import { Bell, EyeOff, BarChart3, ContactRound, File as FileIcon, Image as ImageIcon, MapPin, Plus, Smile, Sticker as StickerIcon, X, Camera, MessageSquareQuote } from "lucide-react";
 import { ATTENTION_KINDS, AttentionKind } from "../core/attention";
 import { Gif, searchGifs, sourcesWithKeys } from "../core/gifs";
 import { Sticker } from "../core/types";
 import { addStickers, stickerPacks, toggleFavoriteGif, useStore } from "../core/store";
-import { useSettings } from "../core/settings";
+import { updateSettings, useSettings } from "../core/settings";
+import { savedReplies } from "../core/format";
 import { EmptyState, Modal, useMxc } from "./common";
 
-export type AttachKind = "viewonce" | "photos" | "camera" | "gif" | "stickers" | "emoji" | "file" | "poll" | "contact" | "location" | "attention";
+export type AttachKind = "viewonce" | "photos" | "camera" | "gif" | "stickers" | "emoji" | "file" | "poll" | "contact" | "location" | "attention" | "saved";
 
 const ITEMS: [AttachKind, string, React.ComponentType<{ size?: number; color?: string }> | "gif", string][] = [
   ["photos", "Photos", ImageIcon, "#3b82f6"], ["camera", "Camera", Camera, "#6b7280"], ["gif", "GIF", "gif", "#ec4899"],
   ["stickers", "Stickers", StickerIcon, "#f59e0b"], ["emoji", "Emoji", Smile, "#eab308"], ["file", "File", FileIcon, "#14b8a6"],
-  ["viewonce", "View once", EyeOff, "#475569"], ["poll", "Poll", BarChart3, "#8b5cf6"], ["contact", "Contact", ContactRound, "#0ea5e9"], ["location", "Location", MapPin, "#ef4444"], ["attention", "Get attention", Bell, "#f43f5e"],
+  ["viewonce", "View once", EyeOff, "#475569"], ["poll", "Poll", BarChart3, "#8b5cf6"], ["contact", "Contact", ContactRound, "#0ea5e9"], ["location", "Location", MapPin, "#ef4444"], ["attention", "Get attention", Bell, "#f43f5e"], ["saved", "Saved replies", MessageSquareQuote, "#0d9488"],
 ];
 
 /** The + menu: a grid of everything you can add to a message. */
@@ -170,6 +171,30 @@ export function AttentionModal({ onSend, onPicture, onClose }: { onSend: (k: Att
         ))}
       </div>
       <p className="hint">Rings and nudges only alert people using Pager; on other apps they just see a short message. This is an alert, not a real voice or video call.</p>
+    </Modal>
+  );
+}
+
+/** Your own ready-made answers: pick one to put it in the message box, or edit the list (one per line). */
+export function SavedRepliesModal({ onPick, onClose }: { onPick: (text: string) => void; onClose: () => void }) {
+  const st = useSettings();
+  const list = savedReplies(st.quickReplies);
+  const [edit, setEdit] = useState<string>();
+  return (
+    <Modal title="Saved replies" onClose={onClose}>
+      {edit === undefined ? (
+        <div className="stack">
+          {list.map((r) => <button key={r} className="row-btn" onClick={() => onPick(r)}>{r}</button>)}
+          {!list.length && <p className="muted">No saved replies yet.</p>}
+          <button className="link" onClick={() => setEdit(list.join("\n"))}>Edit list</button>
+        </div>
+      ) : (
+        <div className="stack">
+          <label>One reply per line<textarea rows={8} autoFocus value={edit} onChange={(e) => setEdit(e.target.value)} /></label>
+          <div className="row-end"><button className="link" onClick={() => setEdit(undefined)}>Cancel</button>
+            <button className="primary" onClick={() => { updateSettings({ quickReplies: savedReplies(edit).join("|") }); setEdit(undefined); }}>Save</button></div>
+        </div>
+      )}
     </Modal>
   );
 }

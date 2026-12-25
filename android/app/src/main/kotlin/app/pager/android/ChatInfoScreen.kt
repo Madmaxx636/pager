@@ -2,6 +2,7 @@
 
 package app.pager.android
 
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.foundation.Image
@@ -77,6 +78,7 @@ fun ChatInfoScreen(roomId: String, onBack: () -> Unit, onLeft: () -> Unit, onSea
     var rename by remember { mutableStateOf(false) }
     var muteSheet by remember { mutableStateOf(false) }
     var remindSheet by remember { mutableStateOf(false) }
+    var dateSheet by remember { mutableStateOf(false) }
     var snoozeSheet by remember { mutableStateOf(false) }
     var labelSheet by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("photos") }
@@ -113,6 +115,7 @@ fun ChatInfoScreen(roomId: String, onBack: () -> Unit, onLeft: () -> Unit, onSea
                 SwitchRow("Archived", checked = c.archived) { store.setTag(roomId, "u.archived", it) }; GroupDivider()
                 SwitchRow("Marked unread", checked = c.markedUnread) { store.markUnread(roomId, it) }; GroupDivider()
                 NavRow("Labels", if (c.labels.isEmpty()) "None" else c.labels.joinToString(), Icons.AutoMirrored.Rounded.Label, Color(0xFFF59E0B)) { labelSheet = true }; GroupDivider()
+                NavRow("Jump to a date", "Go back to the messages from one day", Icons.Rounded.CalendarMonth, Color(0xFF0EA5E9)) { dateSheet = true }; GroupDivider()
                 NavRow("Snooze…", "Hide this page and bring it back later", Icons.Rounded.Snooze, Color(0xFF8B5CF6)) { snoozeSheet = true }
             }
 
@@ -162,6 +165,8 @@ fun ChatInfoScreen(roomId: String, onBack: () -> Unit, onLeft: () -> Unit, onSea
             SettingsGroup { ButtonRow("Delete page", danger = true) { confirmLeave = true } }
         }
     }
+
+    if (dateSheet) JumpDateDialog(onPick = { ts -> dateSheet = false; store.jumpDate.value = roomId to ts; onBack() }, onDismiss = { dateSheet = false })
 
     if (encDialog) {
         var busy by remember { mutableStateOf(false) }

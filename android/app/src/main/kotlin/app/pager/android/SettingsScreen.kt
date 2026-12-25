@@ -335,6 +335,7 @@ fun SettingsScreen(page: String, navigate: (String) -> Unit, onBack: () -> Unit)
                 SwitchRow("Link previews", "Your server fetches the page to build the preview", s.linkPreviews) { v -> set { copy(linkPreviews = v) } }; GroupDivider()
                 ChoiceRow("Auto-download media", listOf("always" to "Always", "wifi" to "On Wi-Fi only", "never" to "Never (tap to load)"), s.autoDownload) { v -> set { copy(autoDownload = v) } }; GroupDivider()
                 SwitchRow("Auto-play GIFs", checked = s.autoPlayGifs) { v -> set { copy(autoPlayGifs = v) } }; GroupDivider()
+                AutoSaveRows(); GroupDivider()
                 SwitchRow("Write out voice messages", "Needs transcription switched on at your server. The words are made on your own server and kept on this phone", s.autoTranscribe) { v -> set { copy(autoTranscribe = v) } }
             }
             SettingsGroup("History", footer = "Pager loads older messages as you scroll. This fetches all of them now, so they are on this phone. It can take a while and uses data.") {
@@ -1668,3 +1669,16 @@ private fun AppIconSettings() {
 }
 
 private fun downloadingText(percent: Int) = if (percent in 0..100) "Downloading… $percent%" else "Downloading…"
+
+/** Auto-download into a folder: the folder is asked for once, with the phone's own picker, when you switch it on. */
+@Composable
+private fun AutoSaveRows() {
+    val store = LocalStore.current
+    val tree by store.autoSave.folder.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) store.autoSave.turnOn(uri, store.session.value?.userId ?: "")
+    }
+    val name = tree?.let { store.autoSave.folderName(it) }
+    SwitchRow("Auto-download photos and videos", name?.let { "New ones others send are saved to $it" } ?: "Pick a folder once; new photos and videos others send are saved there", tree != null) { on -> if (on) pick.launch(null) else store.autoSave.turnOff() }
+    if (tree != null) { GroupDivider(); NavRow("Change folder", name) { pick.launch(null) } }
+}
