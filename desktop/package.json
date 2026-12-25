@@ -16,6 +16,10 @@
   },
   "build": {
     "appId": "app.pager.desktop",
+    "electronLanguages": [
+      "en-US",
+      "en-GB"
+    ],
     "productName": "Pager",
     "files": [
       "main.js",

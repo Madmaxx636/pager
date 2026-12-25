@@ -21,12 +21,14 @@ android {
         val (major, minor, patch) = v.split(".").map { it.toInt() }
         versionCode = major * 10000 + minor * 100 + patch
         versionName = v
-        // The encryption library ships a native file for each kind of phone; keep the two that real phones use.
-        // -Pabis=armeabi-v7a (or arm64-v8a) builds a smaller file for one kind of phone; the default has both.
-        ndk { abiFilters += ((project.findProperty("abis") as String?) ?: "arm64-v8a,armeabi-v7a").split(",") }
+        // The encryption library is native code, about 12 MB for each kind of processor, so each file carries one. The normal file is for 64-bit phones;
+        // the release script also builds -Pabis=armeabi-v7a for 32-bit ones, which the app picks by itself when updating.
+        ndk { abiFilters += ((project.findProperty("abis") as String?) ?: "arm64-v8a").split(",") }
     }
 
     buildFeatures { compose = true }
+    // Lookup tables for BouncyCastle's post-quantum signatures: over a megabyte, and Pager only uses its Ed25519 check.
+    packaging { resources { excludes += "org/bouncycastle/pqc/**" } }
 
     // The release key lives outside the repository: ~/.config/pager/android-signing.properties (or the file named by PAGER_ANDROID_SIGNING).
     // Lose that key and no phone can ever be updated, so back it up. Without it, release builds are unsigned unless -PdebugSign is given.
@@ -64,7 +66,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

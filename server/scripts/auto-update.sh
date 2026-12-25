@@ -77,8 +77,8 @@ PY
 )
   cp "$tmp/latest.json.sig" "$upd/latest.json.sig.new" && mv "$upd/latest.json.sig.new" "$upd/latest.json.sig"
   cp "$tmp/latest.json" "$upd/latest.json.new" && mv "$upd/latest.json.new" "$upd/latest.json"      # the list last: nobody sees a version whose files are not there yet
-  # keep the newest three of each kind
-  ( cd "$upd" && for pat in 'pager-android-[0-9]*.apk' 'pager-desktop_*.deb' 'pager-desktop-setup-*.exe' 'pager-native-*-linux-x64.tar.gz' 'pager-native-setup-*.exe'; do ls -t $pat 2>/dev/null | grep -v 32bit | tail -n +4 | xargs -r rm -f; done; ls -t pager-android-*-32bit.apk 2>/dev/null | tail -n +4 | xargs -r rm -f; ls -t pager-desktop-setup-*-32bit.exe 2>/dev/null | tail -n +4 | xargs -r rm -f )
+  # keep the newest two of each kind
+  ( cd "$upd" && for pat in 'pager-android-[0-9]*.apk' 'pager-desktop_*.deb' 'pager-desktop-setup-*.exe' 'pager-native-*-linux-x64.tar.gz' 'pager-native-setup-*.exe'; do ls -t $pat 2>/dev/null | grep -v 32bit | tail -n +3 | xargs -r rm -f; done; ls -t pager-android-*-32bit.apk 2>/dev/null | tail -n +3 | xargs -r rm -f; ls -t pager-desktop-setup-*-32bit.exe 2>/dev/null | tail -n +3 | xargs -r rm -f )
   log "update files are up to date with GitHub"
 }
 mirror_updates || true

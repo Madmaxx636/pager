@@ -231,8 +231,6 @@ label { display: grid; gap: 6px; font-size: 0.87rem; font-weight: 600; color: va
 .typing-dots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; animation: typing-bounce 1.2s infinite ease-in-out; }
 .typing-dots i:nth-child(2) { animation-delay: .15s; } .typing-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes typing-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .35; } 30% { transform: translateY(-5px); opacity: 1; } }
-.typing-bubble { padding: 12px 16px !important; color: var(--muted); }
-.typing-row { margin-top: 6px; }
 .chat-row .typing-dots { color: var(--accent); }
 
 /* Pinned chats: a grid of big profile pictures, like iMessage and Google Messages. Drag one to rearrange. */
@@ -752,7 +750,6 @@ body.resizing { cursor: col-resize; user-select: none; } body.resizing * { point
 :root[data-look="imessage"] .msg.fresh .bubble { animation: im-send .42s var(--ease) both; transform-origin: bottom right; }
 :root[data-look="imessage"] .msg:not(.mine).fresh .bubble { animation-name: im-recv; transform-origin: bottom left; }
 :root[data-look="imessage"] .chat { animation: im-push .34s cubic-bezier(.2, .8, .2, 1); }
-:root[data-look="imessage"] .typing-bubble { background: var(--theirs); border-radius: 18px !important; padding: 11px 15px !important; }
 :root[data-look="imessage"] .typing-dots i { animation: im-dot 1.2s infinite ease-in-out; opacity: .5; }
 @keyframes im-send { 0% { transform: translateY(18px) scale(.55); opacity: 0; } 55% { transform: translateY(-2px) scale(1.04); opacity: 1; } 100% { transform: none; } }
 @keyframes im-recv { 0% { transform: translateY(10px) scale(.6); opacity: 0; } 60% { transform: scale(1.03); opacity: 1; } 100% { transform: none; } }
@@ -787,7 +784,6 @@ body.resizing { cursor: col-resize; user-select: none; } body.resizing * { point
 :root[data-look="hangouts"] .icon, :root[data-look="hangouts"] .pill, :root[data-look="hangouts"] .tab, :root[data-look="hangouts"] .chat-row, :root[data-look="hangouts"] .fab { position: relative; overflow: hidden; }
 :root[data-look="hangouts"] .fab { position: absolute; overflow: visible; }
 :root[data-look="hangouts"] .icon:active::after, :root[data-look="hangouts"] .chat-row:active::after, :root[data-look="hangouts"] .tab:active::after { content: ""; position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; border-radius: 50%; background: currentColor; opacity: .18; animation: hd-ripple .45s var(--ease) forwards; pointer-events: none; }
-:root[data-look="hangouts"] .typing-bubble { border-radius: 4px !important; }
 @keyframes hd-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes hd-ripple { to { transform: scale(24); opacity: 0; } }
 
@@ -819,7 +815,6 @@ body.resizing { cursor: col-resize; user-select: none; } body.resizing * { point
 :root[data-look="gmessages"] .icon:active, :root[data-look="gmessages"] .send:active { transform: scale(.94); }
 :root[data-look="gmessages"] .msg.fresh .bubble { animation: gm-in .3s var(--ease) both; transform-origin: bottom right; } :root[data-look="gmessages"] .msg:not(.mine).fresh .bubble { transform-origin: bottom left; }
 :root[data-look="gmessages"] .chat { animation: gm-axis .3s var(--ease); }
-:root[data-look="gmessages"] .typing-bubble { background: var(--theirs); border-radius: 20px !important; }
 @keyframes gm-in { from { opacity: 0; transform: scale(.88) translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes gm-axis { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
 

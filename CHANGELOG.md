@@ -4,6 +4,16 @@ What changed for the people using Pager, newest first. The phone, desktop and na
 
 Versions before 0.5.84 are in the git history.
 
+## 0.6.41 (phone, desktop, web, server)
+
+A slimming release: nothing new to learn, less to download and store.
+
+- **Phone:** the normal download is about 20 MB instead of 34. It now carries the code for 64-bit phones only; 32-bit phones already have their own file, which the app picks by itself when updating. Unused encryption tables and a preview library are gone too.
+- **Desktop:** the installers ship only the English interface files of the engine underneath, not about fifty languages.
+- **Web:** the app is compressed once when the server builds it instead of for every visitor, and browsers now keep its unchanged files, so it opens faster after the first time. The QR code maker loads only when a code is shown. Existing servers: run `pager update` (or restart Caddy) once for this.
+- **Server:** removes the build tools' files after building the web app, and keeps the current and previous installer of each app instead of three.
+- **Code:** 53 unused imports and some unused styles removed.
+
 ## 0.6.40 (phone, desktop, web)
 
 - **Auto-download photos and videos (phone, desktop):** Settings → Pages on the desktop, Settings → Chat behaviour → Media & links on the phone. Pick a folder once and every new photo and video others send is saved there, named by date and page. It starts from the moment you switch it on, skips your own and stickers, waits for Wi-Fi if media is set to Wi-Fi only, and pauses in Low data. Saved files are ordinary unencrypted files, also those from encrypted pages. Not in the web app.

@@ -60,9 +60,10 @@ cp android/app/build/outputs/apk/release/*.apk "$OUT/pager-android-$V.apk"
 # The same app for phones that cannot run 64-bit code (small Android Go phones and the like): only the 32-bit native code, so about half the size.
 (cd android && ./gradlew :app:assembleRelease ${DEBUG_SIGN:+-PdebugSign} -Pabis=armeabi-v7a -q)
 cp android/app/build/outputs/apk/release/*.apk "$OUT/pager-android-$V-32bit.apk"
-# Check what is really inside: the normal file carries both kinds of native code, the 32-bit one only the 32-bit kind.
+# Check what is really inside: the normal file carries the 64-bit code only, the 32-bit one only the 32-bit code.
 libs() { unzip -l "$1" | awk '/lib\/[a-z0-9_-]+\//{split($4,a,"/"); print a[2]}' | sort -u | tr '\n' ' '; }
 echo "   normal APK native code: $(libs "$OUT/pager-android-$V.apk")"; echo "   32-bit APK native code: $(libs "$OUT/pager-android-$V-32bit.apk")"
+libs "$OUT/pager-android-$V.apk" | grep -q "arm64" || { echo "The normal APK has no 64-bit code" >&2; exit 1; }
 libs "$OUT/pager-android-$V-32bit.apk" | grep -q "arm64" && { echo "The 32-bit APK contains 64-bit code" >&2; exit 1; }
 libs "$OUT/pager-android-$V-32bit.apk" | grep -q "armeabi-v7a" || { echo "The 32-bit APK has no 32-bit code" >&2; exit 1; }
 # Once the signing-key switch has been prepared (scripts/android-rotate-key.sh --make-lineage) the phone apps are signed with the release key plus the lineage
@@ -118,7 +119,7 @@ if ssh_ok; then
   ssh_ "mkdir -p ~/$REMOTE_DIR"
   [ ${#FILES[@]} -eq 0 ] || scp -q -i "$SSH_KEY" -o IdentitiesOnly=yes "${FILES[@]}" "$SERVER:$REMOTE_DIR/"
   scp -q -i "$SSH_KEY" -o IdentitiesOnly=yes "$OUT/latest.json" "$OUT/latest.json.sig" "$SERVER:$REMOTE_DIR/"
-  ssh_ "cd ~/$REMOTE_DIR && ls -t pager-android-*.apk | grep -v 32bit | tail -n +4 | xargs -r rm -f; ls -t pager-android-*-32bit.apk | tail -n +4 | xargs -r rm -f; ls -t pager-desktop_*.deb | tail -n +4 | xargs -r rm -f; ls -t pager-desktop-setup-*.exe | grep -v 32bit | tail -n +4 | xargs -r rm -f; ls -t pager-desktop-setup-*-32bit.exe | tail -n +4 | xargs -r rm -f"
+  ssh_ "cd ~/$REMOTE_DIR && ls -t pager-android-*.apk | grep -v 32bit | tail -n +3 | xargs -r rm -f; ls -t pager-android-*-32bit.apk | tail -n +3 | xargs -r rm -f; ls -t pager-desktop_*.deb | tail -n +3 | xargs -r rm -f; ls -t pager-desktop-setup-*.exe | grep -v 32bit | tail -n +3 | xargs -r rm -f; ls -t pager-desktop-setup-*-32bit.exe | tail -n +3 | xargs -r rm -f"
 else
   echo "== Your server can't be reached from here, so this went to GitHub only. Apps that look at GitHub have it now; run '--publish-only' again at home to put it on the server too."
 fi

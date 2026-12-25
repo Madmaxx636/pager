@@ -40,7 +40,18 @@
 	# The Pager web app (build it with: cd app && npm ci && npm run build)
 	handle {
 		root * /srv/app
+		# Files under /assets carry a fingerprint of their contents in their name, so a browser may keep them for good; the page itself is always checked.
+		@fingerprinted {
+			path /assets/*
+			file
+		}
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+		header @fingerprinted Cache-Control "public, max-age=31536000, immutable"
 		try_files {path} /index.html
-		file_server
+		# Compressed once when the app is built (scripts/build-web.sh), not again for every visitor.
+		file_server {
+			precompressed gzip
+		}
 	}
 }

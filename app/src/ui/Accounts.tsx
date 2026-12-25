@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import QRCode from "qrcode";
 import { Login, LoginFlow, LoginStep, Network, pager, parseCookies } from "../core/api";
 import { networkMeta } from "../core/emoji";
 import { refreshBridges, setTag, useStore } from "../core/store";
@@ -23,7 +22,7 @@ export function stateLabel(state?: string): [string, string] {
 
 function Qr({ data }: { data: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (ref.current) void QRCode.toCanvas(ref.current, data, { width: 240, margin: 1 }); }, [data]);
+  useEffect(() => { /* loaded only when a code is shown */ void import("qrcode").then((q) => { if (ref.current) return q.default.toCanvas(ref.current, data, { width: 240, margin: 1 }); }); }, [data]);
   return <canvas ref={ref} className="qr" />;
 }
 
